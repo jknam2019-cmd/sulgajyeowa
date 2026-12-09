@@ -782,7 +782,7 @@ function trimCanvas(cv) {
 const TRIM = new Map();
 function trimSrc(url) {
   if (TRIM.has(url)) return TRIM.get(url);
-  const pr = new Promise(res => { const im = new Image(); im.onload = () => { try { const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext("2d").drawImage(im, 0, 0); trimCanvas(c).toBlob(b => res(b ? URL.createObjectURL(b) : url), "image/png"); } catch { res(url); } }; im.onerror = () => res(url); im.src = url; });
+  const pr = new Promise(res => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => { try { const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext("2d").drawImage(im, 0, 0); trimCanvas(c).toBlob(b => res(b ? URL.createObjectURL(b) : url), "image/png"); } catch { res(url); } }; im.onerror = () => res(url); im.src = (window.HB && HB.cors ? HB.cors(url) : url); });
   TRIM.set(url, pr); return pr;
 }
 function trimImgs(root) { (root || document).querySelectorAll("img[data-trim]").forEach(img => { const u = img.dataset.trim; img.removeAttribute("data-trim"); trimSrc(u).then(t => { if (t !== u) img.src = t; }); }); }
@@ -1023,7 +1023,7 @@ function liqOf(c) { if (LIQ[c.id]) return LIQ[c.id]; const sec = S.base && S.bas
   const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => { try { const cv = document.createElement("canvas"); cv.width = 40; cv.height = 48; const x = cv.getContext("2d", { willReadFrequently: true }); x.drawImage(im, 0, 0, 40, 48);
       const d = x.getImageData(8, 14, 24, 28).data; let r = 0, g = 0, b = 0, n = 0;
       for (let i = 0; i < d.length; i += 4) { const R = d[i], G = d[i + 1], B = d[i + 2], mx = Math.max(R, G, B), mn = Math.min(R, G, B); if (d[i + 3] < 200 || mx < 60 || (mx - mn) / (mx || 1) < .25) continue; r += R; g += G; b += B; n++; }
-      if (n > 12) { LIQ[c.id] = [r / n / 255, g / n / 255, b / n / 255]; BAR.sig.glass = ""; render(); } } catch {} }; im.src = cImg(c);
+      if (n > 12) { LIQ[c.id] = [r / n / 255, g / n / 255, b / n / 255]; BAR.sig.glass = ""; render(); } } catch {} }; im.src = (window.HB && HB.cors ? HB.cors(cImg(c)) : cImg(c));
   return LIQ[c.id]; }
 function rBar() {
   const sec = $("#v-tasting"); sec.classList.add("barm");

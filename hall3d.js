@@ -172,10 +172,10 @@ const H3 = (() => {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     const w = rep ? gl.REPEAT : gl.CLAMP_TO_EDGE; gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, w); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, w);
     const ext = gl.getExtension("EXT_texture_filter_anisotropic"); if (ext) gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, MOB() ? 4 : 8); return t; }
-  const loadImg = src => new Promise(res => { const im = new Image(); im.decoding = "async"; im.onload = () => {
+  const loadImg = src => new Promise(res => { const im = new Image(); im.decoding = "async"; im.crossOrigin = "anonymous"; im.onload = () => {
     if (im.naturalWidth && im.naturalHeight && !/^data:image\/svg/.test(src)) return res(im);
     const c = document.createElement("canvas"); c.width = 208; c.height = 430; try { c.getContext("2d").drawImage(im, 0, 0, 208, 430); } catch {} c.naturalWidth = 208; c.naturalHeight = 430; res(c); };
-    im.onerror = () => res(null); im.src = src; });
+    im.onerror = () => res(null); im.src = (window.HB && HB.cors ? HB.cors(src) : src); });
   function canvasTex(w, h, draw, rep) { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d"), w, h); return texFrom(c, rep); }
   const plain = col => canvasTex(4, 4, (x, w, h) => { x.fillStyle = col; x.fillRect(0, 0, w, h); }, true);
   async function loadTex(root) {

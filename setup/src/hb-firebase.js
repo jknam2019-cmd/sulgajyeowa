@@ -161,6 +161,8 @@ window.claude = { use: async cap => { const ok = await ready; if (!ok) return nu
   return null; } };
 
 // 올린 사진 주소(app.js의 blob()이 부른다)
+// 3D·그림책처럼 픽셀을 읽는 곳은 CORS로 따로 받는다(일반 <img> 캐시와 섞이지 않게 주소를 구분)
+HB.cors = u => (typeof u === "string" && u.indexOf("firebasestorage.googleapis.com") >= 0 ? u + (u.indexOf("?") >= 0 ? "&" : "?") + "cors=1" : u);
 HB.blobUrl = id => storage ? (CFG.emulator ? `http://${CFG.emulatorHost || "127.0.0.1"}:9199` : "https://firebasestorage.googleapis.com") + `/v0/b/${bucket}/o/${encodeURIComponent("b/" + id)}?alt=media` : "/_blob/" + encodeURIComponent(id);
 
 // ── 설치형 API: /api/invites · /api/devlink · /api/import · /api/export ──

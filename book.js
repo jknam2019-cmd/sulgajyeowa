@@ -36,7 +36,7 @@ const BOOK = (() => {
   function chOf(i) { for (let k = i; k >= 0; k--) { const p = P[k]; if (!p) continue; if (p.t === "ch" || p.t === "rec") return p.ch; if (p.t === "toc" || p.t === "end") return null; } return null; }
   // ── 그림 그리기 도구 ──
   const IMG = new Map(), cache = new Map(); let paperPat = null, fontsOK = false;
-  function img(src, onload) { let o = IMG.get(src); if (!o) { o = { im: new Image(), ok: false, wait: [] }; IMG.set(src, o); o.im.decoding = "async"; o.im.onload = () => { o.ok = true; o.wait.splice(0).forEach(f => f()); }; o.im.src = src; } if (!o.ok && onload) o.wait.push(onload); return o.ok ? o.im : null; }
+  function img(src, onload) { let o = IMG.get(src); if (!o) { o = { im: new Image(), ok: false, wait: [] }; IMG.set(src, o); o.im.decoding = "async"; o.im.crossOrigin = "anonymous"; o.im.onload = () => { o.ok = true; o.wait.splice(0).forEach(f => f()); }; o.im.src = (window.HB && HB.cors ? HB.cors(src) : src); } if (!o.ok && onload) o.wait.push(onload); return o.ok ? o.im : null; }
   function paper() { if (paperPat) return paperPat; const c = document.createElement("canvas"); c.width = c.height = 160; const x = c.getContext("2d"), id = x.createImageData(160, 160);
     for (let i = 0; i < id.data.length; i += 4) { const n = Math.random(); id.data[i] = 70; id.data[i + 1] = 64; id.data[i + 2] = 52; id.data[i + 3] = n * 9; } x.putImageData(id, 0, 0); return (paperPat = c); }
   const F = (w, sz, fam, it) => `${it ? "italic " : ""}${w} ${(sz * U).toFixed(2)}px ${fam || SANS}`;
