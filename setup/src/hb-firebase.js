@@ -9,17 +9,18 @@
 import { initializeApp } from "firebase/app";
 import { getAuth, signInAnonymously, signInWithPopup, GoogleAuthProvider, signOut, connectAuthEmulator } from "firebase/auth";
 import { getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where } from "firebase/firestore";
-import { getStorage, connectStorageEmulator, ref, uploadBytes, getBlob } from "firebase/storage";
+import { getStorage, connectStorageEmulator, ref, uploadBytes, getBlob, getMetadata } from "firebase/storage";
 
 const CFG = window.HB_FIREBASE || null;
 const HB = (window.HB = window.HB || {});
 window.__HB_LOCAL = true;                                  // app.js가 '설치형'으로 동작하게 한다(유튜브 재생 포함)
 
 // 주소 끝 표시는 app.js가 읽기 전에 떼어 둔다
-let TOKEN = null, WANT_ADMIN = false;
+let TOKEN = null, WANT_ADMIN = false, WANT_CHECK = false;
 { const h = location.hash, m = h.match(/^#join-([A-Za-z0-9]{12,64})$/);
-  if (m) TOKEN = m[1]; if (h === "#admin") WANT_ADMIN = true;
-  if (TOKEN || WANT_ADMIN) history.replaceState(null, "", location.pathname + location.search); }
+  if (m) TOKEN = m[1]; if (h === "#admin") WANT_ADMIN = true; if (h === "#check") WANT_CHECK = true;
+  if (TOKEN || WANT_ADMIN || WANT_CHECK) history.replaceState(null, "", location.pathname + location.search); }
+addEventListener("hashchange", () => { if (location.hash === "#check") { history.replaceState(null, "", location.pathname + location.search); checkBox(); } });
 
 const PUBLIC_COLS = ["cocktails", "bottles", "ingredients", "made", "news", "meta"];
 const PRIVATE_COLS = ["sessions", "rsvps", "reviews", "members"];
@@ -64,6 +65,7 @@ const ready = (async () => {
   try { const d = await getDoc(doc(db, "_dev", uid)); if (d.exists()) { isMember = true; mid = d.data().mid; } } catch (e) { console.warn("dev", e.code); }
   if (!mid && isAdmin) mid = uid;
   if (WANT_ADMIN) adminBox();
+  if (WANT_CHECK) checkBox();
   return true;
 })();
 
@@ -96,6 +98,45 @@ function adminBox() {
       catch (err) { note("로그인하지 못했다 (" + (err.code || err.message) + "). 카카오톡 안 브라우저라면 크롬·사파리에서 열자.", 15000); } };
     document.body.appendChild(el); };
   document.body ? show() : addEventListener("DOMContentLoaded", show); }
+
+// #check: 사진 저장소 점검(휴대폰에서도 원인을 볼 수 있게)
+function checkBox() {
+  const el = document.createElement("div");
+  el.style.cssText = "position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:10000;width:min(94vw,560px);max-height:88vh;overflow:auto;padding:16px;border-radius:14px;background:#1d1a22;color:#fff;font:14px/1.55 system-ui,sans-serif;box-shadow:0 10px 40px rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.14);white-space:pre-wrap";
+  const out = [], put = t => { out.push(t); el.textContent = out.join("\n"); el.appendChild(x); };
+  const x = document.createElement("button"); x.textContent = "닫기"; x.style.cssText = "display:block;margin-top:12px;padding:9px 14px;border-radius:10px;border:0;background:#3a3442;color:#fff;font:600 14px system-ui"; x.onclick = () => el.remove();
+  const go = async () => { document.body.appendChild(el); put("■ 사진 저장소 점검 (" + new Date().toLocaleString() + ")");
+    put("설정: Storage " + (storage ? "켜짐 · " + bucket : "꺼짐 (firebase-config.js의 useStorage/storageBucket 확인)"));
+    put("로그인: " + (google ? "Google · 관리자 " + (isAdmin ? "맞음" : "아님") : "익명 손님 (주소 끝 #admin 으로 관리자 로그인 후 다시 점검)"));
+    try { const l = JSON.parse(localStorage.getItem("hbImportLast") || "null"); if (l) put(`지난 가져오기(${new Date(l.ts).toLocaleString()}): 기록 ${l.docs}개, 사진 새로 올림 ${l.up} · 이미 있음 ${l.have} · 실패 ${l.failed} / ${l.total}${l.why ? "\n  실패 이유: " + l.why : ""}`); else put("지난 가져오기: 이 기기에서는 기록 없음"); } catch {}
+    if (!storage) return;
+    // 1) 가져온 사진이 저장소에 있나
+    let ids = []; try { const b = await getDocs(collection(db, "bottles")); b.docs.forEach(d => { const v = d.data(); if (v.cut) ids.push(v.cut); }); } catch (e) { put("술 목록 읽기 실패: " + e.code); }
+    put(`술에 연결된 사진: ${ids.length}개`);
+    let found = 0, miss = 0, other = ""; for (const id of ids.slice(0, 6)) { try { await getMetadata(ref(storage, "b/" + id)); found++; } catch (e) { if (e.code === "storage/object-not-found") miss++; else other = other || e.code; } }
+    put(`  저장소 확인(앞 6개): 있음 ${found} · 없음 ${miss}${other ? " · 오류 " + other : ""}`);
+    // 2) 그림으로 보이나 / 3D용(CORS)으로 읽히나
+    const id = ids[0]; let imgOk = null, corsOk = null;
+    if (id) { const url = HB.blobUrl(id);
+      imgOk = await new Promise(r => { const im = new Image(); im.onload = () => r(true); im.onerror = () => r(false); im.src = url + "&t=" + Date.now(); });
+      corsOk = await new Promise(r => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => r(true); im.onerror = () => r(false); im.src = url + "&c=" + Date.now(); });
+      put(`  화면 그림으로 열림: ${imgOk ? "예" : "아니오"} · 3D 바(CORS)로 열림: ${corsOk ? "예" : "아니오"}`); }
+    // 3) 올리기 시험(1×1 그림)
+    let up = "", upCode = "";
+    try { const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), c => c.charCodeAt(0));
+      await uploadBytes(ref(storage, "b/" + hex32()), new Blob([png], { type: "image/png" }), { contentType: "image/png" }); up = "성공"; }
+    catch (e) { upCode = e.code || "?"; up = "실패 [" + upCode + "] " + storageWhy(e); }
+    put("  올리기 시험: " + up);
+    // 결론
+    let v;
+    if (upCode === "storage/unauthorized") v = "저장소 규칙이 올리기를 막고 있다. Storage → 규칙 탭에 setup/storage.rules를 붙여 넣고 '게시', 그리고 'Firestore 접근 허용'을 눌러야 한다.";
+    else if (upCode) v = "올리기 자체가 안 된다. 위 실패 이유를 확인.";
+    else if (ids.length && miss && !found) v = "저장소는 정상인데 가져온 사진이 안 들어가 있다. 백업 파일을 다시 골라 가져오면 채워진다.";
+    else if (imgOk === false) v = "사진은 있는데 읽기가 막혀 있다. 저장소 규칙의 'allow read: if true' 줄이 들어갔는지 확인.";
+    else if (corsOk === false) v = "사진은 저장소에 있고 목록 화면에서는 보인다. 3D 바에서만 안 보이는 건 CORS 설정이 없어서다(README의 CORS 한 줄 명령).";
+    else v = "모두 정상이다. 그래도 안 보이면 페이지를 새로 고침해 보자.";
+    put("\n▶ 결론: " + v); };
+  ready.then(() => (document.body ? go() : addEventListener("DOMContentLoaded", go))); }
 
 // ── app.js가 쓰는 창구 ──
 const dbApi = {
@@ -170,6 +211,7 @@ async function importBundle(o) { needAdmin();
   if (o.me && (!o.part || o.part === 1)) { const old = mid; mid = String(o.me);
     if (old && old !== mid) { try { await deleteDoc(doc(db, "members", old)); } catch {} } }   // 가져오기 전에 만든 관리자 이름 칸은 지운다(같은 사람)
   if (skipped) note(`사진 ${skipped}장은 옮기지 못했다${storage ? " — " + why : " (Storage가 꺼져 있다)"}. 기록은 다 옮겼다.`, 60000);
+  try { localStorage.setItem("hbImportLast", JSON.stringify({ ts: Date.now(), docs: nd, up: na, have, failed: skipped, why, total: Object.keys(o.assets || {}).length })); } catch {}
   const part = o.part || 1, parts = o.parts || 1; if (part >= parts && !skipped) setTimeout(() => location.reload(), 2500);   // 실패가 있으면 이유를 읽을 수 있게 그대로 둔다
   return { part, parts, docs: nd, assets: na + have, members: nm, failed: skipped, why }; }
 // 사진이 이미 저장소에 있는지(공개 읽기)
