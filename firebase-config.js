@@ -9,7 +9,7 @@ window.HB_FIREBASE = {
   appId: "1:757118074442:web:ed90a60d89b9cf3cf870b3",
 
   // 사진 올리기: Blaze 요금제로 바꾸고 Storage를 만든 뒤 true로 바꾼다
-  useStorage: false,
+  useStorage: true,
 
   // 내 컴퓨터에서 에뮬레이터로 시험할 때만 true
   emulator: false
