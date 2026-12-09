@@ -161,14 +161,26 @@ async function importBundle(o) { needAdmin();
   for (const [id, name] of Object.entries(o.members || {})) { if (!name) continue; ops.push({ ref: doc(db, "members", id), data: { name: String(name).slice(0, 20), upd: Date.now() }, merge: true }); nm++; }
   if (o.me && (!o.part || o.part === 1)) ops.push({ ref: doc(db, "_dev", uid), data: { mid: String(o.me), tok: "import", ts: Date.now() } });   // 관리자가 예전 이름·기록을 그대로 잇는다
   for (let i = 0; i < ops.length; i += 400) { const b = writeBatch(db); for (const x of ops.slice(i, i + 400)) x.merge ? b.set(x.ref, x.data, { merge: true }) : b.set(x.ref, x.data); await b.commit(); }
+  let why = "", have = 0;
   for (const [id, a] of Object.entries(o.assets || {})) { if (!storage) { skipped++; continue; }
     try { const bin = atob(a.d), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
-      await uploadBytes(ref(storage, "b/" + id), new Blob([u], { type: a.t }), { contentType: a.t, cacheControl: "public, max-age=31536000, immutable" }); na++; } catch (e) { console.warn("asset", id, e); skipped++; } }
+      await uploadBytes(ref(storage, "b/" + id), new Blob([u], { type: a.t }), { contentType: a.t, cacheControl: "public, max-age=31536000, immutable" }); na++; }
+    catch (e) { if (await blobThere(id)) { have++; continue; }   // 예전에 이미 올라간 사진(덮어쓰기 금지 규칙)
+      console.warn("asset", id, e); skipped++; if (!why) why = storageWhy(e); } }
   if (o.me && (!o.part || o.part === 1)) { const old = mid; mid = String(o.me);
     if (old && old !== mid) { try { await deleteDoc(doc(db, "members", old)); } catch {} } }   // 가져오기 전에 만든 관리자 이름 칸은 지운다(같은 사람)
-  if (skipped) note(`사진 ${skipped}장은 옮기지 못했다${storage ? "" : " (Storage가 꺼져 있다)"}. 기록은 다 옮겼다.`, 15000);
-  const part = o.part || 1, parts = o.parts || 1; if (part >= parts) setTimeout(() => location.reload(), 2500);
-  return { part, parts, docs: nd, assets: na, members: nm }; }
+  if (skipped) note(`사진 ${skipped}장은 옮기지 못했다${storage ? " — " + why : " (Storage가 꺼져 있다)"}. 기록은 다 옮겼다.`, 60000);
+  const part = o.part || 1, parts = o.parts || 1; if (part >= parts && !skipped) setTimeout(() => location.reload(), 2500);   // 실패가 있으면 이유를 읽을 수 있게 그대로 둔다
+  return { part, parts, docs: nd, assets: na + have, members: nm, failed: skipped, why }; }
+// 사진이 이미 저장소에 있는지(공개 읽기)
+async function blobThere(id) { try { const r = await realFetch(HB.blobUrl(id), { method: "GET", cache: "no-store" }); return r.ok; } catch { return false; } }
+// 업로드 실패 이유를 사람 말로
+function storageWhy(e) { const c = (e && e.code) || "", st = e && e.customData && e.customData.serverResponse || "", m = String((e && e.message) || "");
+  if (c === "storage/unauthorized") return "저장소 규칙이 막았다 [storage/unauthorized]. Storage → 규칙 탭에 setup/storage.rules 내용을 붙여 넣고 게시했는지, 게시할 때 뜬 'Firestore 접근 권한'을 허용했는지 확인";
+  if (c === "storage/bucket-not-found" || c === "storage/project-not-found" || /404|not ?found|does not exist/i.test(st + m)) return "사진 저장 공간(버킷)이 아직 없다 [" + (c || "404") + "]. Storage 화면에서 '시작하기'를 끝까지 눌러 버킷을 만들어야 한다";
+  if (c === "storage/retry-limit-exceeded" || c === "storage/canceled") return "인터넷이 끊겼다 [" + c + "]. 와이파이에서 다시 가져오자";
+  if (c === "storage/quota-exceeded") return "무료 한도/요금제 문제 [storage/quota-exceeded]. Blaze 요금제가 적용됐는지 확인";
+  return "알 수 없는 오류 [" + (c || "?") + "] " + (st || m).slice(0, 160); }
 
 // 백업: 모든 기록 + (가능하면) 사진
 async function exportAll() { needAdmin();

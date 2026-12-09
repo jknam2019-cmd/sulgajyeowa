@@ -1730,7 +1730,7 @@ async function imSend(text) { const out = $("#imout"); text = (text || "").trim(
   if (o.hb !== "homebar-export") return toast("옮기기 묶음이 아니다");
   out.textContent = `묶음 ${o.part || 1}/${o.parts || 1} 가져오는 중…`;
   try { const r = await fetch("/api/import", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: text }); const b = await r.json(); if (!r.ok) throw new Error(b.error || r.statusText);
-    out.textContent = `묶음 ${b.part}/${b.parts} 가져옴 · 기록 ${b.docs}개, 사진 ${b.assets}장${b.members ? `, 사람 ${b.members}명` : ""}. ${b.part < b.parts ? "다음 묶음을 붙여 넣자." : "다 옮겼다! 곧 새로 고침된다."}`;
+    out.textContent = `묶음 ${b.part}/${b.parts} 가져옴 · 기록 ${b.docs}개, 사진 ${b.assets}장${b.members ? `, 사람 ${b.members}명` : ""}. ${b.failed ? ` ⚠ 사진 ${b.failed}장 실패 — ${b.why || "이유 모름"}. 고친 뒤 같은 파일을 다시 고르면 빠진 사진만 채운다.` : b.part < b.parts ? "다음 묶음을 붙여 넣자." : "다 옮겼다! 곧 새로 고침된다."}`;
     const ta = $("#imtext"); if (ta) ta.value = "";
   } catch (e) { out.textContent = "가져오지 못했다: " + e.message; } }
 // ── Claude판: 설치형으로 옮길 묶음 만들기 ──
