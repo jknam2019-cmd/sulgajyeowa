@@ -1,0 +1,70 @@
+rules_version = '2';
+// 술 가져와! · Firestore 보안 규칙
+//  · 바 정보(술·칵테일·재료·만든 기록·뉴스·설정): 누구나 읽고, 관리자만 고친다
+//  · 모임 기록(계획·참석·후기·사람): 초대받은 사람과 관리자만 읽고 쓴다
+//  · _config/admins: 관리자 목록 · _dev/{기기}: 기기 → 사람 · _inv/{링크}: 초대 링크
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function adminPath() { return /databases/$(database)/documents/_config/admins; }
+    function devPath(a) { return /databases/$(database)/documents/_dev/$(a); }
+    function invPath(t) { return /databases/$(database)/documents/_inv/$(t); }
+    function isAdmin() { return signedIn() && exists(adminPath()) && request.auth.uid in get(adminPath()).data.uids; }
+    function isMember() { return signedIn() && exists(devPath(request.auth.uid)); }
+    function myMid() { return isMember() ? get(devPath(request.auth.uid)).data.mid : request.auth.uid; }
+    function inside() { return isMember() || isAdmin(); }
+    function nowMs() { return request.time.toMillis(); }
+    function live(v) { return v.used == false && (v.exp == 0 || v.exp > nowMs()); }
+
+    match /cocktails/{id}   { allow read: if true; allow write: if isAdmin(); }
+    match /bottles/{id}     { allow read: if true; allow write: if isAdmin(); }
+    match /ingredients/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /made/{id}        { allow read: if true; allow write: if isAdmin(); }
+    match /news/{id}        { allow read: if true; allow write: if isAdmin(); }
+    match /meta/{id}        { allow read: if true; allow write: if isAdmin(); }
+
+    match /sessions/{id} { allow read, write: if inside(); }
+    match /rsvps/{id}    { allow read, write: if inside(); }
+    match /reviews/{id}  { allow read, write: if inside(); }
+    match /members/{id} {
+      allow read: if inside();
+      allow delete: if isAdmin();
+      allow create, update: if isAdmin() || (isMember() && id == myMid() && !('role' in request.resource.data));
+    }
+
+    // 처음 Google로 들어온 사람만 관리자 목록을 만들 수 있다
+    match /_config/admins {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.auth.token.firebase.sign_in_provider == 'google.com'
+                    && request.resource.data.uids == [request.auth.uid];
+      allow update: if isAdmin();
+    }
+
+    // 기기 → 사람: 초대 링크를 쓰는 순간(같은 묶음 쓰기에서 링크를 '사용함'으로 바꿀 때)만 스스로 만들 수 있다
+    function claimOk(d) {
+      let v = get(invPath(d.tok)).data;
+      let after = getAfter(invPath(d.tok)).data;
+      return d.keys().hasOnly(['mid', 'tok', 'ts']) && live(v)
+          && d.mid == (v.get('uid', null) != null ? v.uid : request.auth.uid)
+          && after.used == true && after.by == request.auth.uid;
+    }
+    match /_dev/{a} {
+      allow get: if signedIn() && (request.auth.uid == a || isAdmin());
+      allow list, delete: if isAdmin();
+      allow create, update: if isAdmin() || (signedIn() && request.auth.uid == a && claimOk(request.resource.data));
+    }
+
+    // 초대 링크: 링크 문자열을 아는 사람만 하나를 읽을 수 있다(목록은 관리자만)
+    match /_inv/{t} {
+      allow get: if signedIn();
+      allow list, delete: if isAdmin();
+      // 손님은 '내 기기 추가 링크'(하루짜리, 자기 자신)만 만들 수 있다
+      allow create: if isAdmin() || (isMember() && request.resource.data.kind == 'dev' && request.resource.data.uid == myMid()
+                    && request.resource.data.used == false && request.resource.data.exp > nowMs() && request.resource.data.exp < nowMs() + 90000000);
+      allow update: if isAdmin() || (signedIn() && live(resource.data)
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'by', 'usedAt'])
+                    && request.resource.data.used == true && request.resource.data.by == request.auth.uid
+                    && getAfter(devPath(request.auth.uid)).data.tok == t);
+    }
+  }
+}

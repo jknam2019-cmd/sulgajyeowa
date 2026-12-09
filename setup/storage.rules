@@ -1,0 +1,15 @@
+rules_version = '2';
+// 술 가져와! · 사진 저장소 규칙: 누구나 볼 수 있고, 초대받은 사람과 관리자만 올린다(12MB 이하 이미지)
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /b/{id} {
+      allow read: if true;
+      allow create: if request.auth != null
+        && request.resource.size < 12 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*')
+        && (firestore.exists(/databases/(default)/documents/_dev/$(request.auth.uid))
+            || request.auth.uid in firestore.get(/databases/(default)/documents/_config/admins).data.uids);
+      allow update, delete: if false;
+    }
+  }
+}
