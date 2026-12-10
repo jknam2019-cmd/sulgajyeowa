@@ -12,7 +12,7 @@ window.HB_FIREBASE = {
   useStorage: true,
 
   // 노래 검색(YouTube Data API) 키: Cloud Shell로 만들고 사이트 주소에서만 쓰이게 묶어 둔다. 비우면 링크 붙여 넣기만 된다
-  ytKey: "",
+  ytKey: "AIzaSyCdy-Ucy8CrQhepCHDi1Xiq0_I55BqLucE",
 
   // 휴대폰 알림(웹 푸시) 공개 키: Firebase 콘솔 → 프로젝트 설정 → 클라우드 메시징 → 웹 푸시 인증서
   vapidKey: "BMCiGGRfhRy4GajpyfqIFIYf9YKRrIMK_E9a7PiaWgzJPCeEz8s0nev9uXyS4Qwwgja2yx6GvwrGP5OZnFPIzqE",
