@@ -1181,6 +1181,12 @@ async function musicNext(s, startOn) { const mu = { ...(s.music || {}) }, played
   return musicSet(s, { ...mu, on: !!next && (startOn ?? mu.on), cur: next ? { ...next, at: Date.now() } : null, played: [...played], re, hist: histAdd(mu, next) }); }
 // 유튜브 재생 화면은 유튜브 규칙상 숨길 수 없어서, 음악 창이 열려 있으면 '지금 재생' 표지 자리에 겹쳐 둔다
 // (iframe은 옮기면 다시 불러오므로 그대로 두고 위치만 맞춘다)
+// 음악 창 안에서 스크롤할 때 끝에 닿아도 바깥 화면이 따라 움직이지 않게
+{ let y0 = 0; const box = e => e.target && e.target.closest && e.target.closest("#mpanel");
+  const stop = (p, down) => { const max = p.scrollHeight - p.clientHeight; return max <= 1 || (down ? p.scrollTop >= max - 1 : p.scrollTop <= 0); };
+  document.addEventListener("touchstart", e => { if (box(e)) y0 = e.touches[0].clientY; }, { passive: true });
+  document.addEventListener("touchmove", e => { const p = box(e); if (!p || e.touches.length > 1) return; const y = e.touches[0].clientY; if (Math.abs(y - y0) < 1) return; const down = y < y0; y0 = y; if (stop(p, down) && e.cancelable) e.preventDefault(); }, { passive: false });
+  document.addEventListener("wheel", e => { const p = box(e); if (p && stop(p, e.deltaY > 0)) e.preventDefault(); }, { passive: false }); }
 let dockRaf = 0; function dockSoon() { if (!dockRaf) dockRaf = requestAnimationFrame(() => { dockRaf = 0; dockPlace(); }); }
 function dockPlace() { const d = $("#ytdock"); if (!d) return; const mp = $("#mpanel"), slot = !d.hidden && mp && !mp.hidden && $("#vslot");
   if (!slot) { if (d.classList.contains("inslot")) { d.classList.remove("inslot"); d.removeAttribute("style"); } return; }
