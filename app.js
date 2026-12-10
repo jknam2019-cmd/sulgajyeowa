@@ -1111,7 +1111,7 @@ function barHud(s, td) {
   $("#bhud").innerHTML = s ? `<span class="now" data-sopen="${esc(s.id)}" title="자세히 보기">지금 바 · <span class="${kd === "host" ? "kh" : "ka"}">${KIND[kd]}</span> <b>${esc(s.title || (kd === "ask" ? "한잔 하고 싶어요" : "한잔 합시다"))}</b> · ${+s.date.slice(5, 7)}/${+s.date.slice(8)}(${DOW[dOf(s.date).getDay()]})${s.time ? " " + esc(s.time) : ""}</span>
     ${canOpen ? `<button class="btn sm ${open ? "closeb" : "openb"}" data-bopen="${esc(s.id)}">${open ? "CLOSE · 불 끄기" : "OPEN · 불 켜기"}</button>` : ""}<button class="btn sm" data-bmusic>🎵 음악</button>`
     : `<span class="now">다가오는 계획이 없다</span>`;
-  const mp = $("#mpanel"); mp.hidden = !S.bar.music || !s; if (!mp.hidden) mp.innerHTML = musicHTML(s);
+  const mp = $("#mpanel"); mp.hidden = !S.bar.music || !s; if (!mp.hidden) mp.innerHTML = musicHTML(s); dockSoon();
 }
 // ── 음악: 1인 1곡 신청 + 관리자 기기에서 재생 ──
 const vidOf = u => { u = String(u || "").trim(); const mm = u.match(/(?:[?&]v=|youtu\.be\/|\/shorts\/|\/embed\/|\/live\/)([A-Za-z0-9_-]{11})/); return mm ? mm[1] : /^[A-Za-z0-9_-]{11}$/.test(u) ? u : null; };
@@ -1140,9 +1140,10 @@ function musicHTML(s) { const mu = s.music || {}, cur = mu.cur, up = upNext(s), 
   const form = canSong(s) ? (mine ? `<p style="font-size:13px;margin:0 0 6px">내 신청곡: <a href="${yurl(mine.vid)}" target="_blank" rel="noopener">${esc(mine.title || "신청곡")}</a></p><div class="chips"><button class="btn sm" data-msongdel="${sid}">신청 취소</button></div>`
       : `<form id="songf" data-sid="${sid}" onsubmit="return false"><input id="songu" placeholder="유튜브 뮤직·유튜브 노래 링크 붙여 넣기" inputmode="url"><input id="songt" placeholder="곡 제목 (선택)" maxlength="60"><div class="chips"><button class="btn pri sm" type="button" data-msong>이 곡 신청</button></div></form>`)
     : `<p class="muted" style="font-size:13px">${kindOf(s) === "host" ? "'갈게요!'로 참가하면 한 곡을 신청할 수 있다." : "이 계획을 올린 사람과 함께 가는 사람이 한 곡씩 신청할 수 있다."}</p>`;
+  const vslot = !!(cur && BAR.dj && S.local);
   return `<div class="dhead"><b>🎵 바의 턴테이블</b><button class="btn sm" data-bmusic aria-label="닫기">닫기</button></div>
-    <div class="nowp${on ? " on" : ""}${cur ? "" : " none"}">
-      <div class="sleeve"><div class="lp"><i${bg(cur && cur.vid)}></i></div><div class="cover"${bg(cur && cur.vid)}>${cur ? "" : "<span>♪</span>"}</div></div>
+    <div class="nowp${on ? " on" : ""}${cur ? "" : " none"}${vslot ? " vid" : ""}">
+      ${vslot ? '<div class="vslot" id="vslot"><span>유튜브 재생 화면</span></div>' : ""}<div class="sleeve"><div class="lp"><i${bg(cur && cur.vid)}></i></div><div class="cover"${bg(cur && cur.vid)}>${cur ? "" : "<span>♪</span>"}</div></div>
       <div class="ni"><small>${on ? '<span class="eq"><i></i><i></i><i></i></span>NOW PLAYING' : cur ? "잠시 멈춤" : "조용한 바"}</small>
         ${cur ? `<b>${esc(cur.title || "신청곡")}</b>${cur.ch ? `<span>${esc(cur.ch)}</span>` : ""}<span>${esc(nameOf(cur.uid) || "")} 님 신청</span><a href="${yurl(cur.vid)}" target="_blank" rel="noopener">유튜브 뮤직에서 열기 ↗</a>`
           : `<b>${up.length ? "신청곡이 기다리고 있다" : "아직 신청곡이 없다"}</b><span>${S.admin ? "▶ 틀기를 누르면 바늘이 내려간다" : "아래에서 한 곡 신청해 보자"}</span>`}</div></div>
@@ -1156,14 +1157,23 @@ async function musicNext(s, startOn) { const mu = { ...(s.music || {}) }, played
   if (re.length) { const { re: _r, by: _b, ...it } = re.shift(); next = it; }
   else { const r = songQueue({ ...s, music: { ...mu, played: [...played], cur: null } })[0]; if (r) next = songItem(r); }
   return musicSet(s, { ...mu, on: !!next && (startOn ?? mu.on), cur: next ? { ...next, at: Date.now() } : null, played: [...played], re, hist: histAdd(mu, next) }); }
+// 유튜브 재생 화면은 유튜브 규칙상 숨길 수 없어서, 음악 창이 열려 있으면 '지금 재생' 표지 자리에 겹쳐 둔다
+// (iframe은 옮기면 다시 불러오므로 그대로 두고 위치만 맞춘다)
+let dockRaf = 0; function dockSoon() { if (!dockRaf) dockRaf = requestAnimationFrame(() => { dockRaf = 0; dockPlace(); }); }
+function dockPlace() { const d = $("#ytdock"); if (!d) return; const mp = $("#mpanel"), slot = !d.hidden && mp && !mp.hidden && $("#vslot");
+  if (!slot) { if (d.classList.contains("inslot")) { d.classList.remove("inslot"); d.removeAttribute("style"); } return; }
+  const r = slot.getBoundingClientRect(), pr = mp.getBoundingClientRect(), top = Math.max(0, pr.top - r.top), bot = Math.max(0, r.bottom - pr.bottom);
+  d.classList.add("inslot"); Object.assign(d.style, { position: "fixed", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px", right: "auto", bottom: "auto", clipPath: `inset(${top}px 0 ${bot}px 0 round 10px)` }); }
+addEventListener("resize", dockSoon); addEventListener("scroll", dockSoon, { passive: true });
+document.addEventListener("scroll", e => { if (e.target && e.target.id === "mpanel") dockSoon(); }, { capture: true, passive: true });
 // 유튜브 재생기(설치형·관리자 기기)
 function ytEnsure() { if (BAR.yt || !S.local) return; BAR.yt = "loading";
-  window.onYouTubeIframeAPIReady = () => { BAR.yt = new YT.Player("ytp", { width: 240, height: 135, playerVars: { autoplay: 1, playsinline: 1, rel: 0 },
+  window.onYouTubeIframeAPIReady = () => { BAR.yt = new YT.Player("ytp", { width: "100%", height: "100%", playerVars: { autoplay: 1, playsinline: 1, rel: 0 },
     events: { onReady: () => { BAR.ytReady = true; render(); }, onStateChange: e => { if (e.data === 0 && BAR.dj) { const s = barPlan(today()); if (s) musicNext(s, true); } },
       onError: () => { if (BAR.dj) { toast("이 곡은 재생할 수 없어 다음 곡으로 넘긴다"); const s = barPlan(today()); if (s) musicNext(s, true); } } } }); };
   const sc = document.createElement("script"); sc.src = "https://www.youtube.com/iframe_api"; sc.onerror = () => { BAR.yt = null; toast("유튜브 재생기를 불러오지 못했다(인터넷 연결 확인)"); }; document.head.appendChild(sc); }
 function ytSync(s) { const mu = (s && s.music) || {}, want = BAR.dj && S.local && mu.on && mu.cur ? mu.cur.vid : "";
-  $("#ytdock").hidden = !(BAR.dj && S.local && mu.cur);
+  $("#ytdock").hidden = !(BAR.dj && S.local && mu.cur); dockSoon();
   if (!BAR.dj || !S.local) return; ytEnsure(); if (!BAR.ytReady) return;
   try { if (want) { if (BAR.ytVid !== want) { BAR.yt.loadVideoById(want); BAR.ytVid = want; } else if (BAR.yt.getPlayerState() !== 1) BAR.yt.playVideo(); }
     else if (BAR.ytVid && BAR.yt.getPlayerState() === 1) BAR.yt.pauseVideo(); } catch {} }
