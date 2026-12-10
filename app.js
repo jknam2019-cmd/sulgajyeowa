@@ -931,6 +931,20 @@ function fReq({ id }) { const m = model(), s = S.sessions.find(x => x.id === id)
     ${menu.length ? `<div class="menu"><b>이미 준비된 메뉴</b> ${menu.map(o => esc(o.ko)).join(", ")}</div>` : ""}
     <form class="form" id="qform" data-id="${esc(id)}"><input class="search" style="margin:6px 0;width:100%" placeholder="칵테일 검색" data-filt="pr" aria-label="칵테일 검색">${okChips("pr", list, list.filter(c => picked.has(c.id)).length, MAXREQ)}<div class="pick" id="pr">${list.map(c => pickRow("c", c, picked.has(c.id), "pr")).join("")}</div>
     <div class="chips"><button class="btn pri" type="submit">이거 해줘!</button><button class="btn" type="button" data-cancel>취소</button></div></form>`; }
+// '술 가져와!'(조르기) 계획에 '나도 갈래!'로 끼기 — 올린 사람이 승인한다
+// rsvps.go: want(승인 대기) · yes(함께 감) · deny(이번엔 어려움)
+function joinBox(s, past) { if (!s.by) return ""; const sid = esc(s.id), rs = S.rsvps.filter(r => r.sid === s.id && r.by !== s.by);
+  const yes = rs.filter(r => r.go === "yes"), want = rs.filter(r => r.go === "want"), owner = !!S.me && s.by === S.me, my = S.me && !owner ? rsvpOf(s.id, S.me) : null;
+  const list = `<div class="who-go"><b>함께 가요</b> ${[s.by, ...yes.map(r => r.by)].map(who).join(", ")}${want.length ? ` <span class="muted">· 승인 기다리는 중: </span>${want.map(r => who(r.by)).join(", ")}` : ""}</div>`;
+  const reqs = owner && !past && want.length ? `<div class="askbox"><h4>나도 갈래! 요청 ${want.length}</h4>${want.map(r => `<div class="jrow" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 0;border-top:1px solid var(--hairline)"><span style="flex:1;min-width:120px">${who(r.by)} <span class="muted" style="font-size:13px">님이 같이 가고 싶대요</span></span><div class="chips"><button class="btn sm pri" type="button" data-jok="${sid}|${esc(r.by)}">같이 가요!</button><button class="btn sm" type="button" data-jno="${sid}|${esc(r.by)}">이번엔 어려워요</button></div></div>`).join("")}</div>` : "";
+  let ctl = "";
+  if (!owner && !S.admin && S.canWrite && S.me && !past) {
+    const g = my && my.go;
+    ctl = g === "want" ? `<div class="chips rsv"><span class="muted" style="font-size:14px;align-self:center">'나도 갈래!' 보냄 · 승인 기다리는 중</span><button class="btn sm" type="button" data-jx="${sid}">요청 취소</button></div>`
+      : g === "yes" ? `<div class="chips rsv"><span style="font-size:14px;align-self:center;color:var(--ok);font-weight:600">함께 가요! 승인됐다</span><button class="btn sm" type="button" data-jx="${sid}|out">빠질게요</button></div>`
+      : g === "deny" ? `<div class="chips rsv"><span class="muted" style="font-size:14px;align-self:center">이번엔 어렵대요</span></div>`
+      : `<div class="chips rsv"><button class="btn sm pri" type="button" data-jreq="${sid}">나도 갈래!</button></div>`; }
+  return `<div class="rsvp">${list}${ctl}${reqs}</div>`; }
 function mSess({ id }) { const x = S.sessions.find(s => s.id === id); return x ? `<div class="sessm">${sessCardOf(x, model(), today())}</div>` : null; }
 // 계획 카드 한 장(목록·상세 창에서 함께 쓴다)
 function sessCardOf(s, m, td) { const kd = kindOf(s), past = s.date < td;
@@ -944,7 +958,7 @@ function sessCardOf(s, m, td) { const kd = kindOf(s), past = s.date < td;
     const stx = a.no ? `<b class="nogo">이건 안되겄슈...</b>${a.why ? " " + esc(a.why) : ""}` : a.done ? "준비 완료!" : b ? (S.admin ? (b.owned === false ? "술장에 없다" : "술장에 있다") : "요청함") : c ? (S.admin ? (need ? "필요: " + esc(need) : "지금 만들 수 있다") : "요청함") : "목록에 없는 칵테일" + (S.admin ? " · 레시피 등록 필요" : " · 요청함");
     const btns = !S.admin || past ? "" : a.no ? `<button class="btn sm" data-askundo="${key}">다시 보기</button>` : `${!b && !c ? `<button class="btn sm" data-askreg="${esc(a.name)}">레시피 등록</button>` : `<button class="btn sm pri" data-askok="${key}">그럽시다!</button>`}<button class="btn sm" data-askno="${key}">이건 안되겄슈...</button>`;
     return `<div class="sitem ask${a.done ? " done" : ""}${a.no ? " no" : ""}"><img src="${esc(b ? bImg(b) : c ? cImg(c) : glassSVG())}" alt=""><div class="nm">${nm}<span class="rv">${stx}${a.note ? " · " + esc(a.note) : ""}</span></div>${btns ? `<div class="chips">${btns}</div>` : ""}</div>${S.admin && !past && !a.no ? `<div class="why askwhy" id="askwhy-${esc(s.id)}-${i}" hidden><textarea placeholder="이유 (선택, 예: 그 술은 다 마셨어요)" maxlength="120"></textarea><div class="chips"><button class="btn sm pri" type="button" data-asknogo="${key}">이건 안되겄슈... 등록</button><button class="btn sm" type="button" data-asknox="${key}">취소</button></div></div>` : ""}`; }).join("");
-  return `<div class="sess k-${kd}"><div class="kind">${KIND[kd]}</div><div class="sh"><div class="tm">${s.time ? `<b>${esc(s.time)}</b><span>${esc(partOf(s.time))}</span>` : `<b class="muted">--:--</b><span>시간 미정</span>`}</div><div style="flex:1"><h3>${esc(s.title || (kd === "ask" ? "한잔 하고 싶어요" : "한잔 합시다"))}</h3>${s.place || s.by ? `<div class="muted" style="font-size:13px">${s.place ? `<span class="splace">${PIN} ${esc(s.place)}</span>` : ""}${s.place && s.by ? " · " : ""}${s.by ? `${who(s.by)}${kd === "ask" ? "의 조르기" : "의 초대"}` : ""}</div>` : ""}${s.memo ? `<p class="memo">${esc(s.memo)}</p>` : ""}</div>${mine(s) ? `<div class="chips"><button class="btn sm" data-sedit="${esc(s.id)}">수정</button><button class="btn sm dan" data-sdel="${esc(s.id)}">삭제</button></div>` : ""}</div>${kd === "ask" ? replyBox(s, past) : ""}<div style="margin-top:10px">${items ? `<div class="mlabel">${kd === "host" ? "준비할 메뉴" : "메뉴"}</div>` + items : (asks || kd === "ask" ? "" : '<p class="muted">담은 술·칵테일이 없다.</p>')}</div>${asks ? `<div class="askbox"><h4>이거 해줘!</h4>${asks}</div>` : ""}${kd === "host" ? rsvpBox(s, m, past) : ""}</div>`;
+  return `<div class="sess k-${kd}"><div class="kind">${KIND[kd]}</div><div class="sh"><div class="tm">${s.time ? `<b>${esc(s.time)}</b><span>${esc(partOf(s.time))}</span>` : `<b class="muted">--:--</b><span>시간 미정</span>`}</div><div style="flex:1"><h3>${esc(s.title || (kd === "ask" ? "한잔 하고 싶어요" : "한잔 합시다"))}</h3>${s.place || s.by ? `<div class="muted" style="font-size:13px">${s.place ? `<span class="splace">${PIN} ${esc(s.place)}</span>` : ""}${s.place && s.by ? " · " : ""}${s.by ? `${who(s.by)}${kd === "ask" ? "의 조르기" : "의 초대"}` : ""}</div>` : ""}${s.memo ? `<p class="memo">${esc(s.memo)}</p>` : ""}</div>${mine(s) ? `<div class="chips"><button class="btn sm" data-sedit="${esc(s.id)}">수정</button><button class="btn sm dan" data-sdel="${esc(s.id)}">삭제</button></div>` : ""}</div>${kd === "ask" ? replyBox(s, past) : ""}<div style="margin-top:10px">${items ? `<div class="mlabel">${kd === "host" ? "준비할 메뉴" : "메뉴"}</div>` + items : (asks || kd === "ask" ? "" : '<p class="muted">담은 술·칵테일이 없다.</p>')}</div>${asks ? `<div class="askbox"><h4>이거 해줘!</h4>${asks}</div>` : ""}${kd === "host" ? rsvpBox(s, m, past) : joinBox(s, past)}</div>`;
 }
 function rTasting() { if (S.f.tv !== "list") return rBar();
   $("#v-tasting").classList.remove("barm");
@@ -1536,6 +1550,13 @@ document.addEventListener("click", async e => {
   if (d.swhy) { const s = S.sessions.find(x => x.id === d.swhy); const w = document.getElementById("why-" + d.swhy); if (!s || !w) return; const why = w.querySelector("textarea").value.trim();
     if (!why) { toast("안 되는 이유를 한 줄이라도 적어 주자"); w.querySelector("textarea").focus(); return; }
     const { id: _, ...rest } = s; if (await put(`sessions/${s.id}`, { ...rest, reply: { st: "no", why, ts: Date.now() } })) toast("이 날은 안되겄슈... 라고 답했다"); return; }
+  if (d.jreq) { if (!S.me) return; const sid = d.jreq, my = rsvpOf(sid, S.me); const { id: _i, ...rest } = my || {};
+    if (await put(`rsvps/${sid}__${S.me}`, { ...rest, sid, by: S.me, go: "want", picks: (my && my.picks) || [], ts: my ? my.ts : Date.now(), upd: Date.now() })) toast("'나도 갈래!'를 보냈다. 올린 사람이 승인하면 함께 간다"); return; }
+  if (d.jx) { if (!S.me) return; const [sid, out] = d.jx.split("|"); const go = async () => { if (await del(`rsvps/${sid}__${S.me}`)) toast(out ? "이번엔 빠졌다" : "요청을 취소했다"); };
+    if (out) return ask("이번 모임에서 빠질까? 신청곡도 함께 지워진다.", go); return go(); }
+  if (d.jok || d.jno) { const [sid, uid] = (d.jok || d.jno).split("|"), s = S.sessions.find(x => x.id === sid), r = rsvpOf(sid, uid);
+    if (!s || !r || s.by !== S.me) return toast("올린 사람만 승인할 수 있다"); const { id: _i, ...rest } = r;
+    if (await put(`rsvps/${sid}__${uid}`, { ...rest, go: d.jok ? "yes" : "deny", upd: Date.now(), dec: S.me })) toast(d.jok ? `${nameOf(uid)} 님과 함께 간다!` : `${nameOf(uid)} 님에게 이번엔 어렵다고 알렸다`); return; }
   if (d.rsvp) { const [sid, go] = d.rsvp.split("|"); if (!S.me) return; const my = rsvpOf(sid, S.me);
     if (await put(`rsvps/${sid}__${S.me}`, { sid, by: S.me, go, picks: (my && my.picks) || [], ts: my ? my.ts : Date.now(), upd: Date.now(), ...(my && my.song ? { song: my.song } : {}) })) toast(go === "yes" ? "갈게요! 라고 알렸다" : "이번엔 못 간다고 알렸다"); return; }
   if (d.rreq) { if (!S.me) return; return openM("qform", d.rreq); }
