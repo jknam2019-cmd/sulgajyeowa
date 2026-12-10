@@ -1736,7 +1736,7 @@ function mNotes() { const ns = notesOf(), seen = S.noteSeen != null ? S.noteSeen
   const ago = t => { const m = Math.round((now - t) / 6e4); return m < 1 ? "방금" : m < 60 ? m + "분 전" : m < 1440 ? Math.round(m / 60) + "시간 전" : Math.round(m / 1440) + "일 전"; };
   // 열면 읽음 처리(이 기기 + 내 이름 기록)
   try { localStorage.setItem("hbSeen:" + S.me, String(now)); } catch {}
-  const mm = memOf(S.me); if (mm && ns.some(x => x.ts > seen)) { const { id: _i, ...rest } = mm; put(`members/${S.me}`, { ...rest, seen: now }); }
+  const mm = memOf(S.me); if (mm && ns.length && (mm.seen || 0) < ns[0].ts) { const { id: _i, ...rest } = mm; put(`members/${S.me}`, { ...rest, seen: now }); }   // 한 번만 기록(다시 그려질 때 또 쓰지 않게)
   setTimeout(bellUpd, 0);
   return `<h2 style="font-size:26px;margin-bottom:10px">알림</h2>${ns.length ? `<div class="notes">${ns.map(x => `<button type="button" class="note${x.ts > seen ? " new" : ""}" data-note="${esc(x.sid)}"><span class="ni">${x.icon}</span><span class="nt">${esc(x.t)}<small>${ago(x.ts)}</small></span></button>`).join("")}</div>` : '<p class="muted">최근 30일 동안 새 소식이 없다.</p>'}${pushRow()}`; }
 // 휴대폰 알림(푸시) 켜기 줄 — 2단계
