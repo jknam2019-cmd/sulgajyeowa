@@ -929,7 +929,7 @@ function fReq({ id }) { const m = model(), s = S.sessions.find(x => x.id === id)
   const menu = (s.items || []).map(i => i.t === "c" ? m.byC[i.id] : m.byB[i.id]).filter(Boolean);
   return `<h2 style="font-size:26px;margin-bottom:4px">이거 해줘!</h2><p class="muted" style="margin:0 0 12px">${esc(s.date)} · ${esc(s.title || KIND.host)}<br>칵테일을 <b>${MAXREQ}개까지</b> 고를 수 있다. 술(위스키 등)은 관리자가 고른 것만 마신다.</p>
     ${menu.length ? `<div class="menu"><b>이미 준비된 메뉴</b> ${menu.map(o => esc(o.ko)).join(", ")}</div>` : ""}
-    <form class="form" id="qform" data-id="${esc(id)}"><input class="search" style="margin:6px 0;width:100%" placeholder="칵테일 검색" data-filt="pr" aria-label="칵테일 검색"><div class="pick" id="pr">${list.map(c => pickRow("c", c, picked.has(c.id), "pr")).join("")}</div>
+    <form class="form" id="qform" data-id="${esc(id)}"><input class="search" style="margin:6px 0;width:100%" placeholder="칵테일 검색" data-filt="pr" aria-label="칵테일 검색">${okChips("pr", list)}<div class="pick" id="pr">${list.map(c => pickRow("c", c, picked.has(c.id), "pr")).join("")}</div>
     <div class="chips"><button class="btn pri" type="submit">이거 해줘!</button><button class="btn" type="button" data-cancel>취소</button></div></form>`; }
 function mSess({ id }) { const x = S.sessions.find(s => s.id === id); return x ? `<div class="sessm">${sessCardOf(x, model(), today())}</div>` : null; }
 // 계획 카드 한 장(목록·상세 창에서 함께 쓴다)
@@ -1295,10 +1295,18 @@ function fIng({ id }) {
     ${id && m.usedBy[id] ? `<p class="muted" style="margin:0;font-size:14px">쓰는 칵테일: ${[...m.usedBy[id]].map(x => m.byC[x]?.ko).filter(Boolean).map(esc).join(", ")}</p>` : ""}
     <div class="chips"><button class="btn pri" type="submit">저장</button><button class="btn" type="button" data-cancel>취소</button>${id ? `<button class="btn dan" type="button" data-idel="${esc(id)}">삭제</button>` : ""}</div></form>`;
 }
+// 칵테일 고르기 목록 위의 '전체 · 바로 가능 · 지금은 불가' 칩
+function okChips(box, list) { const ok = list.filter(c => sv(c.id) === "ok").length;
+  const b = (v, t, n) => `<button type="button" class="chip" data-okf="${box}|${v}" aria-pressed="${v === "all"}">${t} <span class="n">${n}</span></button>`;
+  return `<div class="chips okf" style="margin:0 0 6px">${b("all", "전체", list.length)}${b("ok", "바로 가능", ok)}${b("no", "지금은 불가", list.length - ok)}</div>`; }
+// 검색어와 '바로 가능' 필터를 함께 적용
+function applyPick(id) { const box = document.getElementById(id); if (!box) return; const inp = document.querySelector(`[data-filt="${id}"]`), q = inp ? inp.value.trim().toLowerCase() : "", f = box.dataset.okf || "all"; let n = 0;
+  box.querySelectorAll("label").forEach(l => { const hit = (!q || l.dataset.k.includes(q)) && (f === "all" || (f === "ok") === (l.dataset.ok === "1")); l.hidden = !hit; if (hit) n++; });
+  let em = box.querySelector(".nohit"); if (!n) { if (!em) box.insertAdjacentHTML("beforeend", `<p class="nohit muted" style="padding:10px 12px;margin:0">${q ? "검색 결과가 없다" : f === "ok" ? "지금 바로 만들 수 있는 칵테일이 없다" : "해당하는 칵테일이 없다"}</p>`); } else if (em) em.remove(); }
 function pickRow(kind, o, checked, name) {
   const src = kind === "c" ? cImg(o) : bImg(o);
   const k = kind === "c" ? sv(o.id) : null;
-  return `<label data-k="${esc((o.ko + " " + (o.en || "") + " " + (o.type || "")).toLowerCase())}"><input type="checkbox" name="${name}" value="${esc(o.id)}" ${checked ? "checked" : ""}><button type="button" class="thumb" data-peek="${kind}|${esc(o.id)}" aria-label="${esc(o.ko)} 설명 보기"><img src="${esc(src)}" alt=""></button><span class="pn">${esc(o.ko)}${kind === "b" ? ` <span class="muted" style="font-size:12px">${esc(o.type || "")}</span>` : ""}</span>${k && k !== "ok" && S.admin ? `<span class="dot ${ST[k][2]}"></span>` : ""}</label>`;
+  return `<label data-k="${esc((o.ko + " " + (o.en || "") + " " + (o.type || "")).toLowerCase())}"${k ? ` data-ok="${k === "ok" ? 1 : 0}"` : ""}><input type="checkbox" name="${name}" value="${esc(o.id)}" ${checked ? "checked" : ""}><button type="button" class="thumb" data-peek="${kind}|${esc(o.id)}" aria-label="${esc(o.ko)} 설명 보기"><img src="${esc(src)}" alt=""></button><span class="pn">${esc(o.ko)}${kind === "b" ? ` <span class="muted" style="font-size:12px">${esc(o.type || "")}</span>` : ""}</span>${k && k !== "ok" && S.admin ? `<span class="dot ${ST[k][2]}"></span>` : ""}</label>`;
 }
 function peekHTML(kind, id) {
   const m = model(), o = kind === "c" ? m.byC[id] : m.byB[id]; if (!o) return "";
@@ -1326,10 +1334,10 @@ function fSession({ id, date }) {
     <div class="chips" style="margin-top:-4px">${places().slice(0, 9).map(p => `<button type="button" class="chip" data-setplace="${esc(p)}" aria-pressed="${(s.place || "") === p}">${esc(p)}</button>`).join("")}</div>
     <p class="muted" style="margin:0;font-size:13px">작은 사진을 누르면 간단한 설명이 펼쳐진다.</p>
     ${S.admin ? `<div class="f2"><div><b style="font-size:14px">술 고르기</b><input class="search" style="margin:6px 0;width:100%" placeholder="술 검색" data-filt="pb" aria-label="술 검색"><div class="pick" id="pb">${m.bottles.filter(b => b.owned !== false || has("b", b.id)).map(b => pickRow("b", b, has("b", b.id), "pb")).join("")}</div></div>
-    <div><b style="font-size:14px">칵테일 고르기 <span class="muted" style="font-weight:400">지금 만들 수 있는 것 먼저</span></b><input class="search" style="margin:6px 0;width:100%" placeholder="칵테일 검색" data-filt="pc" aria-label="칵테일 검색"><div class="pick" id="pc">${allC.map(c => pickRow("c", c, has("c", c.id), "pc")).join("")}</div></div></div>` : ""}
+    <div><b style="font-size:14px">칵테일 고르기 <span class="muted" style="font-weight:400">지금 만들 수 있는 것 먼저</span></b><input class="search" style="margin:6px 0;width:100%" placeholder="칵테일 검색" data-filt="pc" aria-label="칵테일 검색">${okChips("pc", allC)}<div class="pick" id="pc">${allC.map(c => pickRow("c", c, has("c", c.id), "pc")).join("")}</div></div></div>` : ""}
     ${kd === "ask" ? `<div class="please"><h3>이거 해줘! <span class="muted" style="font-size:14px;font-weight:400">마시고 싶은 술·칵테일을 마음껏 골라 주세요. 관리자가 보고 답해 준다.</span></h3>
       <div class="f2"><div><b style="font-size:14px">술</b><input class="search" style="margin:6px 0;width:100%" placeholder="요청할 술 검색" data-filt="pab" aria-label="요청할 술 검색"><div class="pick" id="pab">${m.bottles.filter(b => !has("b", b.id) && (b.owned !== false || asked(b.id, "b"))).map(b => pickRow("b", b, asked(b.id, "b"), "pab")).join("")}</div></div>
-      <div><b style="font-size:14px">칵테일</b><input class="search" style="margin:6px 0;width:100%" placeholder="요청할 칵테일 검색" data-filt="pa" aria-label="요청할 칵테일 검색"><div class="pick" id="pa">${askC.map(c => pickRow("c", c, asked(c.id), "pa")).join("")}</div></div></div>
+      <div><b style="font-size:14px">칵테일</b><input class="search" style="margin:6px 0;width:100%" placeholder="요청할 칵테일 검색" data-filt="pa" aria-label="요청할 칵테일 검색">${okChips("pa", askC)}<div class="pick" id="pa">${askC.map(c => pickRow("c", c, asked(c.id), "pa")).join("")}</div></div></div>
       <div style="margin-top:12px"><b style="font-size:14px">목록에 없는 칵테일 요청</b>
         <div class="irow" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;margin-top:6px"><input id="askName" placeholder="칵테일 이름 (예: 사제락)" aria-label="요청 칵테일 이름"><input id="askNote" placeholder="메모 (선택, 예: 유튜브에서 봤어요)" aria-label="요청 메모"><button type="button" class="btn sm" data-askadd>+ 추가</button></div>
         <div class="chips" id="askList" style="margin-top:8px">${custom.map(a => askChip(a)).join("")}</div></div></div>` : ""}
@@ -1453,7 +1461,7 @@ document.addEventListener("submit", onSubmit);
 document.addEventListener("input", e => {
   if (e.target.closest("#mbody form")) modalDirty = true;
   if (e.target.name === "score") { $("#sv").textContent = stars(e.target.value); $("#sn").textContent = Number(e.target.value).toFixed(1); }
-  if (e.target.dataset.filt) { const q = e.target.value.trim().toLowerCase(); const box = document.getElementById(e.target.dataset.filt); let n = 0; box.querySelectorAll("label").forEach(l => { const hit = !q || l.dataset.k.includes(q); l.hidden = !hit; if (hit) n++; }); let em = box.querySelector(".nohit"); if (!n) { if (!em) box.insertAdjacentHTML("beforeend", '<p class="nohit muted" style="padding:10px 12px;margin:0">검색 결과가 없다</p>'); } else if (em) em.remove(); }
+  if (e.target.dataset.filt) applyPick(e.target.dataset.filt);
   if (["bq", "cq", "pq"].includes(e.target.id)) render();
 });
 document.addEventListener("change", e => {
@@ -1602,6 +1610,7 @@ document.addEventListener("click", async e => {
   if (d.setplace !== undefined) { const f = t.closest("form"); if (f) { const on = t.getAttribute("aria-pressed") !== "true"; f.elements.place.value = on ? d.setplace : ""; f.querySelectorAll("[data-setplace]").forEach(b => b.setAttribute("aria-pressed", String(on && b === t))); modalDirty = true; } return; }
   if (d.tg !== undefined) { t.setAttribute("aria-pressed", String(t.getAttribute("aria-pressed") !== "true")); if (t.closest(".tgrp")?.dataset.one) t.closest(".tgrp").querySelectorAll("[data-tg]").forEach(b => b !== t && b.setAttribute("aria-pressed", "false")); modalDirty = true; return; }
   if (d.taddb) { addTag(t.closest(".tgrp")); return; }
+  if (d.okf) { const [bx, v] = d.okf.split("|"), box = document.getElementById(bx); if (box) { box.dataset.okf = v; t.parentNode.querySelectorAll("[data-okf]").forEach(c => c.setAttribute("aria-pressed", String(c === t))); applyPick(bx); } return; }
   if (d.settime !== undefined) { const f = t.closest("form"); if (f) { f.elements.time.value = d.settime; modalDirty = true; } return; }
   if (d.sdel) return ask("이 계획을 삭제할까? 남긴 후기는 술·칵테일 상세에 그대로 남는다.", async () => { if (await del(`sessions/${d.sdel}`)) toast("삭제했다"); });
   if (d.srev) { const [sid, ty, tid] = d.srev.split("|"); const r = S.reviews.find(x => x.session === sid && x.type === ty && x.target === tid); S.modal = [{ kind: "rform", type: ty, target: tid, rid: r ? r.id : null, session: sid }]; drawModal(); $("#ov").classList.add("on"); return; }
