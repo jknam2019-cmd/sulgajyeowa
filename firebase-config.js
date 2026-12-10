@@ -11,6 +11,9 @@ window.HB_FIREBASE = {
   // 사진 올리기: Blaze 요금제로 바꾸고 Storage를 만든 뒤 true로 바꾼다
   useStorage: true,
 
+  // 휴대폰 알림(웹 푸시) 공개 키: Firebase 콘솔 → 프로젝트 설정 → 클라우드 메시징 → 웹 푸시 인증서
+  vapidKey: "BMCiGGRfhRy4GajpyfqIFIYf9YKRrIMK_E9a7PiaWgzJPCeEz8s0nev9uXyS4Qwwgja2yx6GvwrGP5OZnFPIzqE",
+
   // 내 컴퓨터에서 에뮬레이터로 시험할 때만 true
   emulator: false
 };
