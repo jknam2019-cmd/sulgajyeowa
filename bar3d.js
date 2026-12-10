@@ -10,7 +10,7 @@ const B3 = (() => {
     return okGL; }
   const label = t => { const el = cv && cv.parentElement && cv.parentElement.querySelector(".b3load"); if (el) el.textContent = t; };
   function load(root) { if (window.B3Engine) return Promise.resolve();
-    if (!loading) loading = new Promise((res, rej) => { const s = document.createElement("script"); s.src = (root || "") + "bar3d-engine.js"; s.async = true; s.onload = res; s.onerror = () => { loading = null; rej(new Error("bar3d-engine.js")); }; document.head.appendChild(s); });
+    if (!loading) loading = new Promise((res, rej) => { const s = document.createElement("script"); s.src = (root || "") + "bar3d-engine.js" + (window.HB_V ? "?v=" + window.HB_V : ""); s.async = true; s.onload = res; s.onerror = () => { loading = null; rej(new Error("bar3d-engine.js")); }; document.head.appendChild(s); });
     return loading; }
   async function build(root) {
     if (!cv) return false;
