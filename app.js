@@ -1140,7 +1140,7 @@ function musicHTML(s) { const mu = s.music || {}, cur = mu.cur, up = upNext(s), 
   const form = canSong(s) ? (mine ? `<p style="font-size:13px;margin:0 0 6px">내 신청곡: <a href="${yurl(mine.vid)}" target="_blank" rel="noopener">${esc(mine.title || "신청곡")}</a></p><div class="chips"><button class="btn sm" data-msongdel="${sid}">신청 취소</button></div>`
       : `<form id="songf" data-sid="${sid}" onsubmit="return false"><input id="songu" placeholder="유튜브 뮤직·유튜브 노래 링크 붙여 넣기" inputmode="url"><input id="songt" placeholder="곡 제목 (선택)" maxlength="60"><div class="chips"><button class="btn pri sm" type="button" data-msong>이 곡 신청</button></div></form>`)
     : `<p class="muted" style="font-size:13px">${kindOf(s) === "host" ? "'갈게요!'로 참가하면 한 곡을 신청할 수 있다." : "이 계획을 올린 사람과 함께 가는 사람이 한 곡씩 신청할 수 있다."}</p>`;
-  const vslot = !!(cur && BAR.dj && S.local);
+  const vslot = !!(cur && mu.on && BAR.dj && S.local);
   return `<div class="dhead"><b>🎵 바의 턴테이블</b><button class="btn sm" data-bmusic aria-label="닫기">닫기</button></div>
     <div class="nowp${on ? " on" : ""}${cur ? "" : " none"}${vslot ? " vid" : ""}">
       ${vslot ? '<div class="vslot" id="vslot"><span>유튜브 재생 화면</span></div>' : ""}<div class="sleeve"><div class="lp"><i${bg(cur && cur.vid)}></i></div><div class="cover"${bg(cur && cur.vid)}>${cur ? "" : "<span>♪</span>"}</div></div>
@@ -1173,7 +1173,7 @@ function ytEnsure() { if (BAR.yt || !S.local) return; BAR.yt = "loading";
       onError: () => { if (BAR.dj) { toast("이 곡은 재생할 수 없어 다음 곡으로 넘긴다"); const s = barPlan(today()); if (s) musicNext(s, true); } } } }); };
   const sc = document.createElement("script"); sc.src = "https://www.youtube.com/iframe_api"; sc.onerror = () => { BAR.yt = null; toast("유튜브 재생기를 불러오지 못했다(인터넷 연결 확인)"); }; document.head.appendChild(sc); }
 function ytSync(s) { const mu = (s && s.music) || {}, want = BAR.dj && S.local && mu.on && mu.cur ? mu.cur.vid : "";
-  $("#ytdock").hidden = !(BAR.dj && S.local && mu.cur); dockSoon();
+  $("#ytdock").hidden = !(BAR.dj && S.local && mu.cur && mu.on); dockSoon();   // 멈추면 재생 화면도 숨긴다
   if (!BAR.dj || !S.local) return; ytEnsure(); if (!BAR.ytReady) return;
   try { if (want) { if (BAR.ytVid !== want) { BAR.yt.loadVideoById(want); BAR.ytVid = want; } else if (BAR.yt.getPlayerState() !== 1) BAR.yt.playVideo(); }
     else if (BAR.ytVid && BAR.yt.getPlayerState() === 1) BAR.yt.pauseVideo(); } catch {} }
