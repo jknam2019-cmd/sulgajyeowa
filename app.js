@@ -907,6 +907,8 @@ function rPantry() {
 // 계획은 두 종류: 관리자가 연 '이리 오시오!'(host), 손님이 조르는 '술 가져와!'(ask)
 const KIND = { host: "이리 오시오!", ask: "술 가져와!" }, MAXREQ = 3;
 const kindOf = s => s.kind || (s.by && memOf(s.by) && memOf(s.by).role !== "admin" ? "ask" : "host");
+// 비공개 계획: 관리자와 올린 사람에게만 보인다
+const seeSess = s => !s.priv || S.admin || (!!S.me && s.by === S.me);
 const rsvpOf = (sid, uid) => S.rsvps.find(r => r.sid === sid && r.by === uid);
 const inMenu = (s, id) => (s.items || []).some(i => i.t === "c" && i.id === id);
 function replyBox(s, past) { const r = s.reply, sid = esc(s.id);
@@ -933,7 +935,7 @@ function fReq({ id }) { const m = model(), s = S.sessions.find(x => x.id === id)
     <div class="chips"><button class="btn pri" type="submit">이거 해줘!</button><button class="btn" type="button" data-cancel>취소</button></div></form>`; }
 // '술 가져와!'(조르기) 계획에 '나도 갈래!'로 끼기 — 올린 사람이 승인한다
 // rsvps.go: want(승인 대기) · yes(함께 감) · deny(이번엔 어려움)
-function joinBox(s, past) { if (!s.by) return ""; const sid = esc(s.id), rs = S.rsvps.filter(r => r.sid === s.id && r.by !== s.by);
+function joinBox(s, past) { if (!s.by) return ""; if (s.priv) return `<div class="rsvp"><div class="who-go muted" style="font-size:13px">🔒 비공개 계획이라 관리자와 올린 사람에게만 보인다.</div></div>`; const sid = esc(s.id), rs = S.rsvps.filter(r => r.sid === s.id && r.by !== s.by);
   const yes = rs.filter(r => r.go === "yes"), want = rs.filter(r => r.go === "want"), owner = !!S.me && s.by === S.me, my = S.me && !owner ? rsvpOf(s.id, S.me) : null;
   const list = `<div class="who-go"><b>함께 가요</b> ${[s.by, ...yes.map(r => r.by)].map(who).join(", ")}${want.length ? ` <span class="muted">· 승인 기다리는 중: </span>${want.map(r => who(r.by)).join(", ")}` : ""}</div>`;
   const reqs = owner && !past && want.length ? `<div class="askbox"><h4>나도 갈래! 요청 ${want.length}</h4>${want.map(r => `<div class="jrow" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 0;border-top:1px solid var(--hairline)"><span style="flex:1;min-width:120px">${who(r.by)} <span class="muted" style="font-size:13px">님이 같이 가고 싶대요</span></span><div class="chips"><button class="btn sm pri" type="button" data-jok="${sid}|${esc(r.by)}">같이 가요!</button><button class="btn sm" type="button" data-jno="${sid}|${esc(r.by)}">이번엔 어려워요</button></div></div>`).join("")}</div>` : "";
@@ -958,7 +960,7 @@ function sessCardOf(s, m, td) { const kd = kindOf(s), past = s.date < td;
     const stx = a.no ? `<b class="nogo">이건 안되겄슈...</b>${a.why ? " " + esc(a.why) : ""}` : a.done ? "준비 완료!" : b ? (S.admin ? (b.owned === false ? "술장에 없다" : "술장에 있다") : "요청함") : c ? (S.admin ? (need ? "필요: " + esc(need) : "지금 만들 수 있다") : "요청함") : "목록에 없는 칵테일" + (S.admin ? " · 레시피 등록 필요" : " · 요청함");
     const btns = !S.admin || past ? "" : a.no ? `<button class="btn sm" data-askundo="${key}">다시 보기</button>` : `${!b && !c ? `<button class="btn sm" data-askreg="${esc(a.name)}">레시피 등록</button>` : `<button class="btn sm pri" data-askok="${key}">그럽시다!</button>`}<button class="btn sm" data-askno="${key}">이건 안되겄슈...</button>`;
     return `<div class="sitem ask${a.done ? " done" : ""}${a.no ? " no" : ""}"><img src="${esc(b ? bImg(b) : c ? cImg(c) : glassSVG())}" alt=""><div class="nm">${nm}<span class="rv">${stx}${a.note ? " · " + esc(a.note) : ""}</span></div>${btns ? `<div class="chips">${btns}</div>` : ""}</div>${S.admin && !past && !a.no ? `<div class="why askwhy" id="askwhy-${esc(s.id)}-${i}" hidden><textarea placeholder="이유 (선택, 예: 그 술은 다 마셨어요)" maxlength="120"></textarea><div class="chips"><button class="btn sm pri" type="button" data-asknogo="${key}">이건 안되겄슈... 등록</button><button class="btn sm" type="button" data-asknox="${key}">취소</button></div></div>` : ""}`; }).join("");
-  return `<div class="sess k-${kd}"><div class="kind">${KIND[kd]}</div><div class="sh"><div class="tm">${s.time ? `<b>${esc(s.time)}</b><span>${esc(partOf(s.time))}</span>` : `<b class="muted">--:--</b><span>시간 미정</span>`}</div><div style="flex:1"><h3>${esc(s.title || (kd === "ask" ? "한잔 하고 싶어요" : "한잔 합시다"))}</h3>${s.place || s.by ? `<div class="muted" style="font-size:13px">${s.place ? `<span class="splace">${PIN} ${esc(s.place)}</span>` : ""}${s.place && s.by ? " · " : ""}${s.by ? `${who(s.by)}${kd === "ask" ? "의 조르기" : "의 초대"}` : ""}</div>` : ""}${s.memo ? `<p class="memo">${esc(s.memo)}</p>` : ""}</div>${mine(s) ? `<div class="chips"><button class="btn sm" data-sedit="${esc(s.id)}">수정</button><button class="btn sm dan" data-sdel="${esc(s.id)}">삭제</button></div>` : ""}</div>${kd === "ask" ? replyBox(s, past) : ""}<div style="margin-top:10px">${items ? `<div class="mlabel">${kd === "host" ? "준비할 메뉴" : "메뉴"}</div>` + items : (asks || kd === "ask" ? "" : '<p class="muted">담은 술·칵테일이 없다.</p>')}</div>${asks ? `<div class="askbox"><h4>이거 해줘!</h4>${asks}</div>` : ""}${kd === "host" ? rsvpBox(s, m, past) : joinBox(s, past)}</div>`;
+  return `<div class="sess k-${kd}"><div class="kind">${KIND[kd]}${s.priv ? ` <span title="관리자와 올린 사람에게만 보인다" style="margin-left:6px;padding:1px 8px;border-radius:9px;background:rgba(255,255,255,.12);font-size:12px;font-weight:600">🔒 비공개</span>` : ""}</div><div class="sh"><div class="tm">${s.time ? `<b>${esc(s.time)}</b><span>${esc(partOf(s.time))}</span>` : `<b class="muted">--:--</b><span>시간 미정</span>`}</div><div style="flex:1"><h3>${esc(s.title || (kd === "ask" ? "한잔 하고 싶어요" : "한잔 합시다"))}</h3>${s.place || s.by ? `<div class="muted" style="font-size:13px">${s.place ? `<span class="splace">${PIN} ${esc(s.place)}</span>` : ""}${s.place && s.by ? " · " : ""}${s.by ? `${who(s.by)}${kd === "ask" ? "의 조르기" : "의 초대"}` : ""}</div>` : ""}${s.memo ? `<p class="memo">${esc(s.memo)}</p>` : ""}</div>${mine(s) ? `<div class="chips"><button class="btn sm" data-sedit="${esc(s.id)}">수정</button><button class="btn sm dan" data-sdel="${esc(s.id)}">삭제</button></div>` : ""}</div>${kd === "ask" ? replyBox(s, past) : ""}<div style="margin-top:10px">${items ? `<div class="mlabel">${kd === "host" ? "준비할 메뉴" : "메뉴"}</div>` + items : (asks || kd === "ask" ? "" : '<p class="muted">담은 술·칵테일이 없다.</p>')}</div>${asks ? `<div class="askbox"><h4>이거 해줘!</h4>${asks}</div>` : ""}${kd === "host" ? rsvpBox(s, m, past) : joinBox(s, past)}</div>`;
 }
 function rTasting() { if (S.f.tv !== "list") return rBar();
   $("#v-tasting").classList.remove("barm");
@@ -1360,6 +1362,7 @@ function fSession({ id, date }) {
         <div class="irow" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;margin-top:6px"><input id="askName" placeholder="칵테일 이름 (예: 사제락)" aria-label="요청 칵테일 이름"><input id="askNote" placeholder="메모 (선택, 예: 유튜브에서 봤어요)" aria-label="요청 메모"><button type="button" class="btn sm" data-askadd>+ 추가</button></div>
         <div class="chips" id="askList" style="margin-top:8px">${custom.map(a => askChip(a)).join("")}</div></div></div>` : ""}
     <label>메모<textarea name="memo" placeholder="함께 마실 사람, 안주, 준비물 등">${esc(s.memo || "")}</textarea></label>
+    ${kd === "ask" ? `<label style="display:flex;align-items:center;gap:10px;flex-direction:row;cursor:pointer"><input type="checkbox" name="priv" ${s.priv ? "checked" : ""} style="width:20px;height:20px;flex:none"><span><b>🔒 비공개</b> <span class="muted" style="font-size:13px">관리자에게만 보인다 (다른 친구들은 이 일정을 볼 수 없고 '나도 갈래!'도 못 한다)</span></span></label>` : ""}
     <div class="chips"><button class="btn pri" type="submit">저장</button><button class="btn" type="button" data-cancel>취소</button></div></form>`;
 }
 // 장소: 자주 쓰는 곳 + 지금까지 적은 곳(많이 쓴 순)
@@ -1455,7 +1458,7 @@ async function onSubmit(e) {
       .concat([...f.querySelectorAll("#askList .askc")].map(c => { const p = (old && old.asks || []).find(a => !a.id && a.name === c.dataset.name) || {}; return { name: c.dataset.name, note: c.dataset.note, ...keep(p) }; }));
     const an = f.querySelector("#askName"); if (an && an.value.trim()) asks.push({ name: an.value.trim(), note: f.querySelector("#askNote").value.trim(), done: false });
     if (!v("date")) return toast("날짜를 고르자");
-    const item = { date: v("date"), time: v("time"), title: v("title"), place: v("place"), memo: v("memo"), items, asks: kd === "ask" ? asks : (old && old.asks) || [], kind: kd, ts: old ? old.ts : Date.now(), by: old ? old.by || S.me : S.me, ...(old && old.barOpen ? { barOpen: old.barOpen } : {}), ...(old && old.music ? { music: old.music } : {}) };
+    const item = { date: v("date"), time: v("time"), title: v("title"), place: v("place"), memo: v("memo"), items, asks: kd === "ask" ? asks : (old && old.asks) || [], kind: kd, ts: old ? old.ts : Date.now(), by: old ? old.by || S.me : S.me, ...(old && old.barOpen ? { barOpen: old.barOpen } : {}), ...(old && old.music ? { music: old.music } : {}), priv: kd === "ask" ? !!(f.elements.priv && f.elements.priv.checked) : !!(old && old.priv) };
     if (old && old.reply && old.date === item.date && (old.time || "") === (item.time || "")) item.reply = old.reply;
     if (!item.by) delete item.by;
     if (await put(`sessions/${id}`, item)) { toast("계획을 저장했다"); S.cal = { y: +item.date.slice(0, 4), m: +item.date.slice(5, 7) - 1, sel: null }; closeM(); if (S.view !== "tasting") location.hash = "tasting"; else render(); }
@@ -1691,6 +1694,7 @@ async function connect() {
       if (col in S.ov) S.ov[col] = Object.fromEntries(rows.map(r => [r.id, r]));
       else if (col === "made") S.made = Object.fromEntries(rows.map(r => [r.id, r]));
       else if (col === "meta") S.meta = Object.assign({}, ...rows.map(r => r));
+      else if (col === "sessions") { S.allSessions = rows; S.sessions = rows.filter(seeSess); }
       else S[col] = rows;
       if (!snap.metadata.fromCache) got.add(col);
       if (got.size === cols.length) { clearTimeout(timer); $("#sync").textContent = "저장됨 · 자동 동기화"; }
