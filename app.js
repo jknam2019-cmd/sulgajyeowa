@@ -1213,7 +1213,7 @@ function backM() { S.modal.pop(); modalDirty = false; S.modal.length ? drawModal
 function drawModal() {
   const top = S.modal[S.modal.length - 1]; if (!top) return;
   $("#mback").hidden = S.modal.length < 2;
-  const fn = { c: mCocktail, b: mBottle, cform: fCocktail, bform: fBottle, iform: fIng, sform: fSession, qform: fReq, rform: fReview, join: fJoin, invite: mInvite, trash: mTrash, confirm: mConfirm, cut: mCut, sess: mSess }[top.kind];
+  const fn = { c: mCocktail, b: mBottle, cform: fCocktail, bform: fBottle, iform: fIng, sform: fSession, qform: fReq, rform: fReview, join: fJoin, invite: mInvite, trash: mTrash, confirm: mConfirm, cut: mCut, sess: mSess, notes: mNotes }[top.kind];
   let html = fn(top);
   if (html == null) { if (top.kind === "c" || top.kind === "b") html = '<p class="muted" style="padding:30px 0">불러오는 중…</p>'; else { backM(); return; } }
   const key = top.kind + ":" + (top.id || top.rid || top.target || "") + ":" + S.modal.length;
@@ -1554,14 +1554,14 @@ document.addEventListener("click", async e => {
     if (!why) { toast("안 되는 이유를 한 줄이라도 적어 주자"); w.querySelector("textarea").focus(); return; }
     const { id: _, ...rest } = s; if (await put(`sessions/${s.id}`, { ...rest, reply: { st: "no", why, ts: Date.now() } })) toast("이 날은 안되겄슈... 라고 답했다"); return; }
   if (d.jreq) { if (!S.me) return; const sid = d.jreq, my = rsvpOf(sid, S.me); const { id: _i, ...rest } = my || {};
-    if (await put(`rsvps/${sid}__${S.me}`, { ...rest, sid, by: S.me, go: "want", picks: (my && my.picks) || [], ts: my ? my.ts : Date.now(), upd: Date.now() })) toast("'나도 갈래!'를 보냈다. 올린 사람이 승인하면 함께 간다"); return; }
+    if (await put(`rsvps/${sid}__${S.me}`, { ...rest, sid, by: S.me, go: "want", picks: (my && my.picks) || [], ts: my ? my.ts : Date.now(), upd: Date.now(), goAt: Date.now() })) toast("'나도 갈래!'를 보냈다. 올린 사람이 승인하면 함께 간다"); return; }
   if (d.jx) { if (!S.me) return; const [sid, out] = d.jx.split("|"); const go = async () => { if (await del(`rsvps/${sid}__${S.me}`)) toast(out ? "이번엔 빠졌다" : "요청을 취소했다"); };
     if (out) return ask("이번 모임에서 빠질까? 신청곡도 함께 지워진다.", go); return go(); }
   if (d.jok || d.jno) { const [sid, uid] = (d.jok || d.jno).split("|"), s = S.sessions.find(x => x.id === sid), r = rsvpOf(sid, uid);
     if (!s || !r || s.by !== S.me) return toast("올린 사람만 승인할 수 있다"); const { id: _i, ...rest } = r;
-    if (await put(`rsvps/${sid}__${uid}`, { ...rest, go: d.jok ? "yes" : "deny", upd: Date.now(), dec: S.me })) toast(d.jok ? `${nameOf(uid)} 님과 함께 간다!` : `${nameOf(uid)} 님에게 이번엔 어렵다고 알렸다`); return; }
+    if (await put(`rsvps/${sid}__${uid}`, { ...rest, go: d.jok ? "yes" : "deny", upd: Date.now(), dec: S.me, decAt: Date.now() })) toast(d.jok ? `${nameOf(uid)} 님과 함께 간다!` : `${nameOf(uid)} 님에게 이번엔 어렵다고 알렸다`); return; }
   if (d.rsvp) { const [sid, go] = d.rsvp.split("|"); if (!S.me) return; const my = rsvpOf(sid, S.me);
-    if (await put(`rsvps/${sid}__${S.me}`, { sid, by: S.me, go, picks: (my && my.picks) || [], ts: my ? my.ts : Date.now(), upd: Date.now(), ...(my && my.song ? { song: my.song } : {}) })) toast(go === "yes" ? "갈게요! 라고 알렸다" : "이번엔 못 간다고 알렸다"); return; }
+    if (await put(`rsvps/${sid}__${S.me}`, { sid, by: S.me, go, picks: (my && my.picks) || [], ts: my ? my.ts : Date.now(), upd: Date.now(), goAt: my && my.go === go ? my.goAt || my.ts : Date.now(), ...(my && my.song ? { song: my.song } : {}) })) toast(go === "yes" ? "갈게요! 라고 알렸다" : "이번엔 못 간다고 알렸다"); return; }
   if (d.rreq) { if (!S.me) return; return openM("qform", d.rreq); }
   if (d.askdone) { const [sid, i] = d.askdone.split("|"); const s = S.sessions.find(x => x.id === sid); if (!s) return; const asks = (s.asks || []).map((a, j) => j === +i ? { ...a, done: !a.done } : a); const { id: _, ...rest } = s; if (await put(`sessions/${sid}`, { ...rest, asks })) toast(asks[+i].done ? "준비 완료로 표시" : "준비 취소"); return; }
   if (d.askreg) { S.modal = [{ kind: "cform", id: null, preset: d.askreg }]; modalDirty = false; drawModal(); $("#ov").classList.add("on"); return; }
@@ -1580,6 +1580,10 @@ document.addEventListener("click", async e => {
   if (d.cf) { S.f.c = d.cf; return render(); }
   if (d.pf) { S.f.p = d.pf; return render(); }
   if (d.nf) { S.f.n = d.nf; return render(); }
+  if (d.act === "bell") { S.noteSeen = seenAt(); return openM("notes", null); }
+  if (d.note) { S.modal.push({ kind: "sess", id: d.note }); drawModal(); return; }
+  if (d.pushon !== undefined) { const r = await HB.push.enable(); toast(r === "on" ? "이 기기에서 휴대폰 알림을 켰다!" : r === "denied" ? "알림이 차단됐다. 브라우저 설정에서 허용해 주세요." : "알림을 켜지 못했다: " + r); drawModal(); return; }
+  if (d.pushoff !== undefined) { await HB.push.disable(); toast("이 기기의 휴대폰 알림을 껐다"); drawModal(); return; }
   if (!S.admin && (d.act && d.act !== "newSession" && d.act !== "me" || d.tog || d.made || d.cedit || d.bedit || d.cphoto || d.bphoto || d.cdel || d.bdel || d.bcut || d.bcutdel || d.bown || d.idel || d.oi || d.restore)) return toast("관리자만 할 수 있다");
   if (d.act === "newBottle") return openM("bform", null);
   if (d.act === "newCocktail") return openM("cform", null);
@@ -1707,7 +1711,40 @@ async function connect() {
 function askJoin() { if (S.joinAsked || !S.me || (S.admin && !S.local) || memOf(S.me)) return; S.joinAsked = true;
   if (!S.canWrite && !S.local) { banner("초대 권한이 '보기'로 되어 있어 이름을 등록할 수 없다. 초대한 사람에게 '댓글 작성자(Commenter)' 이상으로 바꿔 달라고 하자."); return; }
   if (S.modal.length) return; openM("join", null); }
-function meChip() { const b = $("#mebtn"), iv = $("#invbtn"); if (!b) return;
+// ── 알림(🔔): 계획·참석 기록에서 '나에게 온 소식'을 뽑는다 ──
+const jo = (w, a, b) => { const m = String(w).match(/[가-힣](?=[^가-힣]*$)/); return m && (m[0].charCodeAt(0) - 0xac00) % 28 ? a : b; };   // 받침 따라 을/를, 은/는
+function notesOf() { if (!S.me) return []; const me = S.me, out = [], min = Date.now() - 30 * 864e5;
+  const nm = id => nameOf(id) || "누군가", dt = s => (s.date || "").slice(5).replace("-", "/");
+  const tl = s => s.title ? `'${s.title}'` : kindOf(s) === "ask" ? "'술 가져와!'" : "'이리 오시오!'";
+  const add = (ts, s, icon, t) => { if (ts && ts >= min) out.push({ ts, sid: s.id, icon, t }); };
+  for (const s of S.sessions) { const kd = kindOf(s);
+    if (s.by && s.by !== me) {
+      if (kd === "ask" && S.admin) add(s.ts, s, "🍸", `${nm(s.by)} 님이 ${dt(s)} ${tl(s)} 계획을 올렸어요${s.priv ? " (비공개)" : ""}`);
+      if (kd === "host" && !s.priv) add(s.ts, s, "📣", `${nm(s.by)} 님이 ${dt(s)} ${tl(s)}${jo(tl(s), "을", "를")} 열었어요`); }
+    if (kd === "ask" && s.by === me && s.reply && s.reply.ts) add(s.reply.ts, s, s.reply.st === "ok" ? "🙆" : "🙅", s.reply.st === "ok" ? `${dt(s)} ${tl(s)}에 '예! 갑니다요!' 답이 왔어요` : `${dt(s)} ${tl(s)}${jo(tl(s), "은", "는")} '이 날은 안되겄슈...'래요${s.reply.why ? " — " + s.reply.why : ""}`); }
+  for (const r of S.rsvps) { const s = S.sessions.find(x => x.id === r.sid); if (!s) continue; const kd = kindOf(s);
+    if (r.by !== me) {
+      if (kd === "ask" && s.by === me && r.go === "want") add(r.goAt || r.upd, s, "🙋", `${nm(r.by)} 님이 ${dt(s)} ${tl(s)}에 '나도 갈래!'를 보냈어요`);
+      if (kd === "host" && S.admin && (r.go === "yes" || r.go === "no")) add(r.goAt || r.ts, s, r.go === "yes" ? "🙌" : "😢", `${nm(r.by)} 님: ${dt(s)} ${tl(s)} ${r.go === "yes" ? "갈게요!" : "이번엔 못 가요"}`); }
+    else if (r.dec && r.dec !== me && (r.go === "yes" || r.go === "deny")) add(r.decAt || r.upd, s, r.go === "yes" ? "🎉" : "🙇", r.go === "yes" ? `${nm(s.by)} 님이 ${dt(s)} ${tl(s)}에 함께 가재요!` : `${nm(s.by)} 님: ${dt(s)} ${tl(s)}${jo(tl(s), "은", "는")} 이번엔 어렵대요`); }
+  return out.sort((a, b) => b.ts - a.ts).slice(0, 40); }
+function seenAt() { let l = 0; try { l = +localStorage.getItem("hbSeen:" + S.me) || 0; } catch {} const m = memOf(S.me); return Math.max(l, (m && m.seen) || 0); }
+function bellUpd() { const b = $("#bellbtn"); if (!b) return; if (!(S.me && S.db)) { b.hidden = true; return; } b.hidden = false;
+  const n = notesOf().filter(x => x.ts > seenAt()).length, c = $("#belln"); c.textContent = n > 9 ? "9+" : n || ""; c.hidden = !n;
+  b.setAttribute("aria-label", n ? `알림 ${n}개` : "알림"); document.title = (n ? `(${n}) ` : "") + "술 가져와!"; }
+function mNotes() { const ns = notesOf(), seen = S.noteSeen != null ? S.noteSeen : seenAt(), now = Date.now();
+  const ago = t => { const m = Math.round((now - t) / 6e4); return m < 1 ? "방금" : m < 60 ? m + "분 전" : m < 1440 ? Math.round(m / 60) + "시간 전" : Math.round(m / 1440) + "일 전"; };
+  // 열면 읽음 처리(이 기기 + 내 이름 기록)
+  try { localStorage.setItem("hbSeen:" + S.me, String(now)); } catch {}
+  const mm = memOf(S.me); if (mm && ns.some(x => x.ts > seen)) { const { id: _i, ...rest } = mm; put(`members/${S.me}`, { ...rest, seen: now }); }
+  setTimeout(bellUpd, 0);
+  return `<h2 style="font-size:26px;margin-bottom:10px">알림</h2>${ns.length ? `<div class="notes">${ns.map(x => `<button type="button" class="note${x.ts > seen ? " new" : ""}" data-note="${esc(x.sid)}"><span class="ni">${x.icon}</span><span class="nt">${esc(x.t)}<small>${ago(x.ts)}</small></span></button>`).join("")}</div>` : '<p class="muted">최근 30일 동안 새 소식이 없다.</p>'}${pushRow()}`; }
+// 휴대폰 알림(푸시) 켜기 줄 — 2단계
+function pushRow() { const P = window.HB && HB.push; if (!P || !P.ready()) return "";
+  const st = P.state();
+  const msg = st === "on" ? "이 기기에서 휴대폰 알림을 받는 중이다." : st === "denied" ? "이 기기에서 알림이 차단돼 있다. 브라우저 사이트 설정에서 알림을 허용해 주세요." : st === "ios" ? "아이폰은 사파리에서 '공유 → 홈 화면에 추가'로 설치한 뒤, 홈 화면 아이콘으로 열어야 알림을 켤 수 있다." : st === "no" ? "이 브라우저는 휴대폰 알림을 지원하지 않는다." : "사이트를 닫아도 휴대폰 알림창으로 소식을 받는다.";
+  return `<div class="pushrow"><div><b>📲 휴대폰 알림</b><p class="muted">${msg}</p></div>${st === "off" ? '<button class="btn sm pri" type="button" data-pushon>알림 켜기</button>' : st === "on" ? '<button class="btn sm" type="button" data-pushoff>끄기</button>' : ""}</div>`; }
+function meChip() { bellUpd(); const b = $("#mebtn"), iv = $("#invbtn"); if (!b) return;
   if (S.me && S.db) { const n = memOf(S.me) && memOf(S.me).name; b.hidden = false; b.textContent = n || "이름 등록"; b.classList.toggle("unset", !n); } else b.hidden = true;
   if (iv) iv.hidden = !S.admin; }
 function fJoin({ id }) { const mm = memOf(S.me), edit = !!mm;

@@ -8,7 +8,8 @@
 //  · 관리자: 주소 끝에 #admin 을 붙여 열고 Google로 로그인. 처음 로그인한 Google 계정이 관리자가 된다(_config/admins).
 import { initializeApp } from "firebase/app";
 import { getAuth, signInAnonymously, signInWithPopup, GoogleAuthProvider, signOut, connectAuthEmulator } from "firebase/auth";
-import { getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where } from "firebase/firestore";
+import { getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, onSnapshot, writeBatch, query, where } from "firebase/firestore";
+import { getMessaging, getToken, deleteToken, isSupported } from "firebase/messaging";
 import { getStorage, connectStorageEmulator, ref, uploadBytes, getBlob, getMetadata } from "firebase/storage";
 
 const CFG = window.HB_FIREBASE || null;
@@ -98,6 +99,33 @@ function adminBox() {
       catch (err) { note("로그인하지 못했다 (" + (err.code || err.message) + "). 카카오톡 안 브라우저라면 크롬·사파리에서 열자.", 15000); } };
     document.body.appendChild(el); };
   document.body ? show() : addEventListener("DOMContentLoaded", show); }
+
+// ── 휴대폰 알림(푸시, FCM) ──
+// 기기마다 받은 토큰을 members/{사람}.push.{기기} 에 적어 두면, 서버(setup/functions)가 일이 생길 때 보낸다.
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const STANDALONE = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+let pushOK = null; isSupported().then(v => (pushOK = v)).catch(() => (pushOK = false));
+HB.push = {
+  ready: () => !!(CFG && CFG.vapidKey && mid && (isMember || isAdmin) && !CFG.emulator),
+  state() { if (IOS && !STANDALONE) return "ios";
+    if (!("Notification" in window) || !("serviceWorker" in navigator) || pushOK === false) return "no";
+    if (Notification.permission === "denied") return "denied";
+    return Notification.permission === "granted" && localStorage.getItem("hbPush:" + uid) ? "on" : "off"; },
+  async enable() { try {
+      if (!(await isSupported())) return "no";
+      const p = await Notification.requestPermission(); if (p !== "granted") return p === "denied" ? "denied" : "허용하지 않음";
+      const reg = await navigator.serviceWorker.register("sw.js"); await navigator.serviceWorker.ready;
+      const t = await getToken(getMessaging(app), { vapidKey: CFG.vapidKey, serviceWorkerRegistration: reg }); if (!t) return "토큰을 받지 못함";
+      await setDoc(doc(db, "members", mid), { push: { [uid]: { t, at: Date.now(), ua: navigator.userAgent.slice(0, 120) } } }, { merge: true });
+      localStorage.setItem("hbPush:" + uid, t); return "on";
+    } catch (e) { console.warn("push", e); return (e && (e.code || e.message)) || "오류"; } },
+  async disable() { try { await deleteToken(getMessaging(app)); } catch {} try { await updateDoc(doc(db, "members", mid), { ["push." + uid]: deleteField() }); } catch {} localStorage.removeItem("hbPush:" + uid); }
+};
+
+// 켜 둔 기기는 열 때마다 토큰이 바뀌었는지 확인해 고쳐 둔다
+ready.then(async () => { if (!HB.push.ready() || HB.push.state() !== "on") return;
+  try { const reg = await navigator.serviceWorker.register("sw.js"); const t = await getToken(getMessaging(app), { vapidKey: CFG.vapidKey, serviceWorkerRegistration: reg });
+    if (t && t !== localStorage.getItem("hbPush:" + uid)) { await setDoc(doc(db, "members", mid), { push: { [uid]: { t, at: Date.now(), ua: navigator.userAgent.slice(0, 120) } } }, { merge: true }); localStorage.setItem("hbPush:" + uid, t); } } catch (e) { console.warn("push refresh", e); } });
 
 // #check: 사진 저장소 점검(휴대폰에서도 원인을 볼 수 있게)
 function checkBox() {

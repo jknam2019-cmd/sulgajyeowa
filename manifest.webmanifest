@@ -1,0 +1,16 @@
+{
+  "name": "술 가져와!",
+  "short_name": "술 가져와!",
+  "description": "우리들의 술장 · 칵테일 북 · 마셔 봅시다",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b0a0d",
+  "theme_color": "#0b0a0d",
+  "lang": "ko",
+  "icons": [
+    { "src": "img/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "img/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
