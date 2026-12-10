@@ -23,7 +23,8 @@ const B3 = (() => {
   return { init, build, glassType: GT,
     setCalendar: call("setCalendar"), setBottles: call("setBottles"), setGlasses: call("setGlasses"), setStools: call("setStools"),
     setOpen: call("setOpen"), setSpin: call("setSpin"), nudge: call("nudge"), home: call("home"), kick: call("kick"), resize: call("resize"),
-    setView(v) { view = v; if (api) api.setView(v); },
+    setView(v, ms) { view = v; if (api) api.setView(v, ms); },
+    ttView: m => (api ? api.ttView(m) : null), setCover: call("setCover"),
     pick: (x, y) => (api ? api.pick(x, y) : null), project: p => (api ? api.project(p) : null), stoolTags: () => (api ? api.stoolTags() : []),
     set shift(v) { shift = v; if (api) api.shift = v; }, get ok() { return !!okGL; }, get ready() { return !!(api && api.ready); },
     set onFrame(f) { onFrame = f; if (api) api.onFrame = f; }, get size() { return api ? api.size : [1, 1]; } };
