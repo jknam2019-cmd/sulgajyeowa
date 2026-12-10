@@ -11,6 +11,9 @@ window.HB_FIREBASE = {
   // 사진 올리기: Blaze 요금제로 바꾸고 Storage를 만든 뒤 true로 바꾼다
   useStorage: true,
 
+  // 노래 검색(YouTube Data API) 키: Cloud Shell로 만들고 사이트 주소에서만 쓰이게 묶어 둔다. 비우면 링크 붙여 넣기만 된다
+  ytKey: "",
+
   // 휴대폰 알림(웹 푸시) 공개 키: Firebase 콘솔 → 프로젝트 설정 → 클라우드 메시징 → 웹 푸시 인증서
   vapidKey: "BMCiGGRfhRy4GajpyfqIFIYf9YKRrIMK_E9a7PiaWgzJPCeEz8s0nev9uXyS4Qwwgja2yx6GvwrGP5OZnFPIzqE",
 
