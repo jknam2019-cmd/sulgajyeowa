@@ -10,6 +10,7 @@ import { initializeApp } from "firebase/app";
 import { getAuth, signInAnonymously, signInWithPopup, GoogleAuthProvider, signOut, connectAuthEmulator } from "firebase/auth";
 import { getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, onSnapshot, writeBatch, query, where } from "firebase/firestore";
 import { getMessaging, getToken, deleteToken, isSupported } from "firebase/messaging";
+import { getAI, getGenerativeModel, GoogleAIBackend } from "firebase/ai";
 import { getStorage, connectStorageEmulator, ref, uploadBytes, getBlob, getMetadata } from "firebase/storage";
 
 const CFG = window.HB_FIREBASE || null;
@@ -126,6 +127,20 @@ HB.push = {
 ready.then(async () => { if (!HB.push.ready() || HB.push.state() !== "on") return;
   try { const reg = await navigator.serviceWorker.register("sw.js"); const t = await getToken(getMessaging(app), { vapidKey: CFG.vapidKey, serviceWorkerRegistration: reg });
     if (t && t !== localStorage.getItem("hbPush:" + uid)) { await setDoc(doc(db, "members", mid), { push: { [uid]: { t, at: Date.now(), ua: navigator.userAgent.slice(0, 120) } } }, { merge: true }); localStorage.setItem("hbPush:" + uid, t); } } catch (e) { console.warn("push refresh", e); } });
+
+// ── 술 정보 찾기(Firebase AI Logic · Gemini + 구글 검색 근거) ──
+// 콘솔에서 AI Logic을 켜야 동작한다. 결과는 초안이며, 화면에 '구글 검색 추천'과 출처를 함께 보여 줘야 한다(구글 규칙).
+const AI_MODELS = () => [CFG.aiModel || "gemini-3.8-flash", "gemini-3.5-flash-lite"];
+HB.ai = {
+  ready: () => !!(app && !CFG.emulator && CFG.ai !== false),
+  async ask(prompt) { const ai = getAI(app, { backend: new GoogleAIBackend() }); let last;
+    for (const mn of AI_MODELS()) {
+      try { const model = getGenerativeModel(ai, { model: mn, tools: [{ googleSearch: {} }], generationConfig: { temperature: 0.2 } });
+        const res = (await model.generateContent(prompt)).response, c = res.candidates && res.candidates[0], gm = (c && c.groundingMetadata) || {};
+        return { text: res.text(), entry: (gm.searchEntryPoint && gm.searchEntryPoint.renderedContent) || "", sources: (gm.groundingChunks || []).map(x => x.web).filter(w => w && w.uri).map(w => ({ uri: w.uri, title: w.title || w.uri })), model: mn };
+      } catch (e) { last = e; console.warn("ai", mn, e); if (!/not.?found|404|not supported|unsupported|is not available/i.test(String((e && e.message) || ""))) break; } }
+    throw last; }
+};
 
 // #check: 사진 저장소 점검(휴대폰에서도 원인을 볼 수 있게)
 function checkBox() {

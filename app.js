@@ -1347,11 +1347,61 @@ function fCocktail({ id, preset }) {
 const irow = l => `<div class="irow"><input name="in" list="inames" value="${esc(l.n)}" placeholder="재료 (예: 비피터 진)" aria-label="재료 이름"><input name="ia" value="${esc(l.a)}" placeholder="양" aria-label="양"><label class="iopt" title="장식처럼 빠져도 만들 수 있는 재료만 체크"><input type="checkbox" name="io" ${l.opt ? "checked" : ""}> 없어도 됨</label><button type="button" class="iconbtn" data-rmrow aria-label="줄 삭제">✕</button></div>`;
 const srow = s => `<div class="irow" style="grid-template-columns:minmax(0,1fr) auto"><input name="st" value="${esc(s)}" aria-label="단계"><button type="button" class="iconbtn" data-rmrow aria-label="단계 삭제">✕</button></div>`;
 
-function fBottle({ id }) {
+// ── 술 정보 자동 채우기 ──
+const HB_AI = () => !!(window.HB && HB.ai && HB.ai.ready());
+const normN = t => String(t || "").toLowerCase().replace(/[\s·'’\-_.()]/g, "");
+// 1) 이미 있는 술 / 주류 설명의 예시 병에서 찾기(무료·즉시)
+function bottleHints(q) { const n = normN(q); if (n.length < 2) return { have: [], ex: [] }; const m = model();
+  const have = m.bottles.filter(b => [b.ko, b.en, ...(b.keys || [])].some(k => normN(k).includes(n) || (normN(k).length > 2 && n.includes(normN(k))))).slice(0, 3);
+  const ex = []; for (const c of (S.guide && S.guide.cats) || []) for (const st of c.styles || []) for (const [ko, en, own] of st.ex || []) { if (own && m.byB[own]) continue; if ([ko, en].some(k => normN(k).includes(n))) ex.push({ cid: c.id, ko, en, st: st.name, key: exKey(c.id, en) }); }
+  return { have, ex: ex.slice(0, 3) }; }
+const G2C = { whisky: "whisky", vodka: "spirit", gin: "spirit", tequila: "spirit", rum: "spirit", brandy: "spirit", liqueur: "liqueur", wine: "wine", korean: "korean" };
+function bhelpDraw() { const f = $("#bform"), box = $("#bhelp"); if (!f || !box) return; const q = f.elements.ko.value.trim(), h = bottleHints(q), st = S.bfind || {};
+  const parts = [];
+  if (!f.dataset.id && h.have.length) parts.push(`<div class="bh"><b>이미 술장에 있다</b>${h.have.map(b => `<button type="button" class="chip" data-ob="${esc(b.id)}">${esc(b.ko)} 열기 →</button>`).join("")}</div>`);
+  if (h.ex.length) parts.push(`<div class="bh"><b>주류 설명의 예시 병</b>${h.ex.map((x, i) => `<button type="button" class="chip" data-bex="${i}">${esc(x.ko)} <span class="muted">${esc(x.en)}</span> · 이걸로 채우기</button>`).join("")}</div>`);
+  if (st.busy) parts.push('<div class="bh"><span class="spin"></span> 구글 검색으로 찾는 중… (10초쯤)</div>');
+  else if (st.err) parts.push(`<div class="bh err">${esc(st.err)}</div>`);
+  else if (st.done) parts.push(`<div class="bh ok"><b>✨ 찾은 내용으로 채웠다</b> 저장 전에 한 번 확인해 주세요. AI가 틀릴 수 있다.${st.sources && st.sources.length ? `<div class="srcs">출처: ${st.sources.slice(0, 5).map(x => `<a href="${esc(x.uri)}" target="_blank" rel="noopener">${esc(x.title)}</a>`).join(" · ")}</div>` : ""}<div class="gse"></div></div>`);
+  box.innerHTML = parts.join(""); S.bhints = h;
+  const g = box.querySelector(".gse"); if (g && st.entry) { const r = g.attachShadow({ mode: "open" }); r.innerHTML = st.entry; } }
+const setF = (f, n, v) => { const el = f.elements[n]; if (el && v != null && v !== "") { el.value = v; el.classList.add("filled"); setTimeout(() => el.classList.remove("filled"), 1600); } };
+function bExt(f, add) { const ext = { ...(f.dataset.ext ? JSON.parse(f.dataset.ext) : {}), ...add }; f.dataset.ext = JSON.stringify(ext); }
+// 2) AI로 찾기
+async function bottleFind() { const f = $("#bform"); if (!f) return; const q = f.elements.ko.value.trim(); if (!q) return toast("술 이름을 먼저 적자");
+  S.bfind = { busy: true }; modalDirty = true; bhelpDraw();
+  const prompt = `너는 홈바 앱의 주류 정보 도우미다. 아래 술을 구글 검색으로 확인하고, 확인된 사실만으로 JSON 하나만 출력해라. 모르는 값은 빈 문자열("")로 둔다. 추측으로 숫자를 만들지 마라.
+술 이름: "${q.replace(/"/g, "")}"${f.elements.en.value.trim() ? `
+영문 참고: "${f.elements.en.value.trim().replace(/"/g, "")}"` : ""}
+형식:
+{"found": true 또는 false(어떤 술인지 특정하지 못하면 false),
+ "ko": "한국에서 쓰는 이름(예: 글렌피딕 15년)", "en": "영문 정식 제품명",
+ "cat": "whisky | spirit | korean | liqueur | wine 중 하나 (진·보드카·데킬라·럼·브랜디는 spirit, 한국 전통주·소주·증류주는 korean)",
+ "type": "예: 싱글몰트, 블렌디드, 버번, 런던 드라이 진, 블랑코 데킬라, 리큐르, 약주",
+ "origin": "산지(예: 스페이사이드, 미국 켄터키, 전남 나주)", "abv": "예: 40%",
+ "desc": "한국어 2~4문장. 증류소·브랜드 이야기와 이 제품의 특징(숙성 방식, 캐스크 등). 광고 문구·과장 금지, 담백한 설명체(~다).",
+ "taste": ["향: 짧은 노트 2~3개를 쉼표로", "맛: 짧은 노트 2~3개", "여운: 짧은 표현"],
+ "serve": "추천 음용법(예: 니트, 온더록, 하이볼)",
+ "keys": ["칵테일 레시피에서 이 술을 부를 만한 다른 이름들"],
+ "look": {"s": "병 모양에 가장 가까운 것: round | square | tall | squat | tri | wine | mini | jar | ball | deco | korean", "liq": "술 색 hex 6자리(# 없이)", "lab": "라벨 바탕색 hex 6자리"}}`;
+  try { const r = await HB.ai.ask(prompt), mt = String(r.text || "").match(/\{[\s\S]*\}/); if (!mt) throw new Error("형식이 맞지 않는 답");
+    const j = JSON.parse(mt[0]); if (j.found === false) { S.bfind = { err: "이 이름으로는 어떤 술인지 찾지 못했다. 영문 이름이나 숙성 연수를 더 적어 보자." }; return bhelpDraw(); }
+    const hex = v => (/^[0-9a-f]{6}$/i.test(String(v || "").replace("#", "")) ? String(v).replace("#", "").toUpperCase() : "");
+    if (j.en) setF(f, "en", j.en); if (CATN[j.cat]) f.elements.cat.value = j.cat;
+    ["type", "origin", "abv", "desc", "serve"].forEach(k => setF(f, k, j[k])); (j.taste || []).slice(0, 3).forEach((t, i) => setF(f, "t" + i, String(t).replace(/^(향|맛|여운)\s*[:：]\s*/, "")));
+    const ks = (j.keys || []).filter(k => k && normN(k) !== normN(q)); if (ks.length) { const cur = f.elements.keys.value.split(",").map(x => x.trim()).filter(Boolean); setF(f, "keys", [...new Set([...cur, ...ks])].join(", ")); }
+    const S6 = ["round", "square", "tall", "squat", "tri", "wine", "mini", "jar", "ball", "deco", "korean"];
+    if (j.look) bExt(f, { look: { s: S6.includes(j.look.s) ? j.look.s : "round", ...(hex(j.look.liq) ? { liq: hex(j.look.liq) } : {}), ...(hex(j.look.lab) ? { lab: hex(j.look.lab) } : {}) } });
+    modalDirty = true; S.bfind = { done: true, sources: r.sources, entry: r.entry };
+  } catch (e) { const msg = String((e && e.message) || e);
+    S.bfind = { err: /permission|PERMISSION|403|not been used|disabled|API has not|api-not-enabled|firebasevertexai|firebaseml/i.test(msg) ? "AI 정보 찾기가 아직 켜져 있지 않다. Firebase 콘솔 → AI Logic → 시작하기 → Gemini Developer API를 켜 주세요." : /quota|429|RESOURCE_EXHAUSTED/i.test(msg) ? "잠시 너무 많이 찾았다. 1분 뒤 다시 해 보자." : "찾지 못했다: " + msg.slice(0, 120) }; }
+  bhelpDraw(); }
+function fBottle({ id }) { setTimeout(bhelpDraw, 0);
   const m = model(), b = id ? m.byB[id] : { ko: "", en: "", cat: "whisky", type: "", origin: "", abv: "", desc: "", taste: ["", "", ""], serve: "", owned: true, level: "" };
   if (!b) return null; const t = b.taste || ["", "", ""];
   return `<h2 style="font-size:26px;margin-bottom:14px">${id ? "술 정보 수정" : "새 술 추가"}</h2><form class="form" id="bform" data-id="${esc(id || "")}">
-    <div class="f2"><label>이름<input name="ko" required value="${esc(b.ko)}"></label><label>영문 이름<input name="en" value="${esc(b.en)}"></label></div>
+    <div class="f2"><label>이름<span class="bfind"><input name="ko" required value="${esc(b.ko)}" autocomplete="off" placeholder="예: 글렌피딕 15년"><button class="btn sm" type="button" data-bfind${HB_AI() ? "" : " hidden"}>🔍 정보 찾기</button></span></label><label>영문 이름<input name="en" value="${esc(b.en)}"></label></div>
+    <div id="bhelp" class="bhelp"></div>
     <div class="f2"><label>분류<select name="cat">${Object.entries(CATN).map(([k, v]) => `<option value="${k}" ${k === b.cat ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label><label>종류<input name="type" value="${esc(b.type)}" placeholder="예: 싱글몰트, 버번, 리큐르"></label><label>산지<input name="origin" value="${esc(b.origin)}"></label><label>도수<input name="abv" value="${esc(b.abv)}" placeholder="예: 40%"></label></div>
     <label>설명 · 역사 · 이야기<textarea name="desc">${esc(b.desc)}</textarea></label>
     <div class="f2"><label>향<input name="t0" value="${esc(t[0])}"></label><label>맛<input name="t1" value="${esc(t[1])}"></label><label>여운<input name="t2" value="${esc(t[2])}"></label></div>
@@ -1501,7 +1551,9 @@ async function onSubmit(e) {
     const id = f.dataset.id || uid("b"); const old = f.dataset.id ? m.byB[id] : null;
     const ko = v("ko"); if (!ko) return toast("이름을 입력하자");
     const keys = [...new Set([ko, ...v("keys").split(",").map(s => s.trim()).filter(Boolean)])];
-    const item = { ...(old || { img: "" }), id, ko, en: v("en"), cat: v("cat"), type: v("type"), origin: v("origin"), abv: v("abv"), desc: v("desc"), taste: [v("t0"), v("t1"), v("t2")], serve: v("serve"), level: v("level"), owned: f.elements.owned.checked, keys };
+    const ext = f.dataset.ext ? JSON.parse(f.dataset.ext) : {};   // 정보 찾기로 얻은 병 모양·색, 예시 병 사진
+    const item = { ...(old || { img: "" }), id, ko, en: v("en"), cat: v("cat"), type: v("type"), origin: v("origin"), abv: v("abv"), desc: v("desc"), taste: [v("t0"), v("t1"), v("t2")], serve: v("serve"), level: v("level"), owned: f.elements.owned.checked, keys,
+      ...(ext.look ? { look: { ...((old && old.look) || {}), ...ext.look } } : {}), ...(ext.cut && !(old && old.cut) ? { cut: ext.cut } : {}) };
     if (await saveItem("bottles", item)) { toast("저장했다"); S.modal.pop(); if (!f.dataset.id) S.modal.push({ kind: "b", id }); modalDirty = false; drawModal(); }
   } else if (f.id === "iform") {
     const id = f.dataset.id || uid("i"); const old = f.dataset.id ? m.byI[id] : null;
@@ -1544,6 +1596,7 @@ document.addEventListener("input", e => {
   if (e.target.closest("#mbody form")) modalDirty = true;
   if (e.target.name === "score") { $("#sv").textContent = stars(e.target.value); $("#sn").textContent = Number(e.target.value).toFixed(1); }
   if (e.target.dataset.filt) applyPick(e.target.dataset.filt);
+  if (e.target.name === "ko" && e.target.form && e.target.form.id === "bform") { if (S.bfind && (S.bfind.err)) S.bfind = null; bhelpDraw(); }
   if (e.target.id === "songu") { S.ytQ = e.target.value; const b = document.querySelector("[data-msearch]"); if (b) b.textContent = vidOf(e.target.value) || !ytKey() ? "신청" : "검색"; }
   if (["bq", "cq", "pq"].includes(e.target.id)) render();
 });
@@ -1629,6 +1682,9 @@ document.addEventListener("click", async e => {
   if (d.askdone) { const [sid, i] = d.askdone.split("|"); const s = S.sessions.find(x => x.id === sid); if (!s) return; const asks = (s.asks || []).map((a, j) => j === +i ? { ...a, done: !a.done } : a); const { id: _, ...rest } = s; if (await put(`sessions/${sid}`, { ...rest, asks })) toast(asks[+i].done ? "준비 완료로 표시" : "준비 취소"); return; }
   if (d.askreg) { S.modal = [{ kind: "cform", id: null, preset: d.askreg }]; modalDirty = false; drawModal(); $("#ov").classList.add("on"); return; }
   if (d.oc) return openOrPush("c", d.oc);
+  if (d.bfind !== undefined) return bottleFind();
+  if (d.bex !== undefined) { const f = $("#bform"), x = S.bhints && S.bhints.ex[+d.bex]; if (!f || !x) return; setF(f, "ko", x.ko); setF(f, "en", x.en); f.elements.cat.value = G2C[x.cid] || f.elements.cat.value; if (!f.elements.type.value) setF(f, "type", x.st);
+    const ph = ((S.meta || {}).gphotos || {})[x.key]; if (ph) bExt(f, { cut: ph }); modalDirty = true; toast(ph ? "이름·종류와 사진을 채웠다" : "이름과 종류를 채웠다"); bhelpDraw(); if (HB_AI()) bottleFind(); return; }
   if (d.ob) return openOrPush("b", d.ob);
   if (d.oi) return openM("iform", d.oi);
   if (d.cview) { S.f.cv = d.cview; try { localStorage.setItem("hb.cview", d.cview); } catch {} if (d.cview === "book") BOOK.leave(); scrollTo(0, 0); return render(); }
@@ -1648,7 +1704,7 @@ document.addEventListener("click", async e => {
   if (d.pushon !== undefined) { const r = await HB.push.enable(); toast(r === "on" ? "이 기기에서 휴대폰 알림을 켰다!" : r === "denied" ? "알림이 차단됐다. 브라우저 설정에서 허용해 주세요." : "알림을 켜지 못했다: " + r); drawModal(); return; }
   if (d.pushoff !== undefined) { await HB.push.disable(); toast("이 기기의 휴대폰 알림을 껐다"); drawModal(); return; }
   if (!S.admin && (d.act && d.act !== "newSession" && d.act !== "me" || d.tog || d.made || d.cedit || d.bedit || d.cphoto || d.bphoto || d.cdel || d.bdel || d.bcut || d.bcutdel || d.bown || d.idel || d.oi || d.restore)) return toast("관리자만 할 수 있다");
-  if (d.act === "newBottle") return openM("bform", null);
+  if (d.act === "newBottle") { S.bfind = null; return openM("bform", null); }
   if (d.act === "newCocktail") return openM("cform", null);
   if (d.act === "me") return openM("join", "edit");
   if (d.act === "invite") { S.ivurl = S.ivtok = null; return openM("invite", null); }
@@ -1723,7 +1779,7 @@ document.addEventListener("click", async e => {
   if (d.rdel) return ask("이 후기를 삭제할까?", async () => { if (await del(`reviews/${d.rdel}`)) { toast("삭제했다"); S.modal.pop(); } });
   if (d.made) { const [id, k] = d.made.split("|"); const n = Math.max(0, (S.made[id]?.n || 0) + Number(k)); if (await put(`made/${id}`, { n, last: k > 0 ? today() : S.made[id]?.last || "" })) toast(k > 0 ? `${n}번째 한 잔!` : "한 번 뺐다"); return; }
   if (d.cedit) { S.modal.push({ kind: "cform", id: d.cedit }); modalDirty = false; return drawModal(); }
-  if (d.bedit) { S.modal.push({ kind: "bform", id: d.bedit }); modalDirty = false; return drawModal(); }
+  if (d.bedit) { S.bfind = null; S.modal.push({ kind: "bform", id: d.bedit }); modalDirty = false; return drawModal(); }
   if (d.cphoto || d.bphoto) { const k = d.cphoto ? "cocktails" : "bottles", id = d.cphoto || d.bphoto; const m = model(), o = (k === "cocktails" ? m.byC : m.byB)[id]; const aid = await uploadPhoto(); if (aid && (await saveItem(k, { ...o, photo: aid }))) toast("사진을 저장했다"); return; }
   if (d.cphotodel || d.bphotodel) { const k = d.cphotodel ? "cocktails" : "bottles", id = d.cphotodel || d.bphotodel; const m = model(), o = { ...(k === "cocktails" ? m.byC : m.byB)[id] }; delete o.photo; if (await saveItem(k, o)) toast("사진을 뺐다"); return; }
   if (d.bown) { const b = model().byB[d.bown]; if (await saveItem("bottles", { ...b, owned: b.owned === false })) toast(b.owned === false ? "다시 보유로 표시" : "다 마신 병으로 표시 — 칵테일 가능 여부에 반영된다"); return; }
