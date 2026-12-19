@@ -10,7 +10,7 @@ import { initializeApp } from "firebase/app";
 import { getAuth, signInAnonymously, signInWithPopup, GoogleAuthProvider, signOut, connectAuthEmulator } from "firebase/auth";
 import { getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, onSnapshot, writeBatch, query, where } from "firebase/firestore";
 import { getMessaging, getToken, deleteToken, isSupported } from "firebase/messaging";
-import { getAI, getGenerativeModel, GoogleAIBackend } from "firebase/ai";
+import { getAI, getGenerativeModel, GoogleAIBackend, VertexAIBackend } from "firebase/ai";
 import { getStorage, connectStorageEmulator, ref, uploadBytes, getBlob, getMetadata } from "firebase/storage";
 
 const CFG = window.HB_FIREBASE || null;
@@ -133,12 +133,15 @@ ready.then(async () => { if (!HB.push.ready() || HB.push.state() !== "on") retur
 const AI_MODELS = () => [...new Set([CFG.aiModel || "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"])];
 HB.ai = {
   ready: () => !!(app && !CFG.emulator && CFG.ai !== false),
-  async ask(prompt) { const ai = getAI(app, { backend: new GoogleAIBackend() }); let last;
-    for (const mn of AI_MODELS()) {
-      try { const model = getGenerativeModel(ai, { model: mn, tools: [{ googleSearch: {} }], generationConfig: { temperature: 0.2 } });
+  // 기본: Vertex AI(구글 클라우드, Blaze 청구서로 후불). aiBackend: "google" 이면 AI Studio(선불) 쪽
+  async ask(prompt) { let last; const tries = [];
+    if (CFG.aiBackend === "google") for (const mn of AI_MODELS()) tries.push([new GoogleAIBackend(), mn]);
+    else for (const loc of [CFG.aiLocation || "global", "us-central1"]) for (const mn of AI_MODELS()) tries.push([new VertexAIBackend(loc), mn]);
+    for (const [be, mn] of tries) {
+      try { const model = getGenerativeModel(getAI(app, { backend: be }), { model: mn, tools: [{ googleSearch: {} }], generationConfig: { temperature: 0.2 } });
         const res = (await model.generateContent(prompt)).response, c = res.candidates && res.candidates[0], gm = (c && c.groundingMetadata) || {};
         return { text: res.text(), entry: (gm.searchEntryPoint && gm.searchEntryPoint.renderedContent) || "", sources: (gm.groundingChunks || []).map(x => x.web).filter(w => w && w.uri).map(w => ({ uri: w.uri, title: w.title || w.uri })), model: mn };
-      } catch (e) { last = e; console.warn("ai", mn, e); if (!/\[404|not.?found|not supported|unsupported|is not available|INVALID_ARGUMENT.*model/i.test(String((e && e.message) || ""))) break; } }
+      } catch (e) { last = e; console.warn("ai", be.location || "google", mn, e); if (!/\[404|not.?found|not supported|unsupported|is not available|INVALID_ARGUMENT.*model|location/i.test(String((e && e.message) || ""))) break; } }
     throw last; }
 };
 

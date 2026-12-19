@@ -1394,7 +1394,8 @@ async function bottleFind() { const f = $("#bform"); if (!f) return; const q = f
     if (j.look) bExt(f, { look: { s: S6.includes(j.look.s) ? j.look.s : "round", ...(hex(j.look.liq) ? { liq: hex(j.look.liq) } : {}), ...(hex(j.look.lab) ? { lab: hex(j.look.lab) } : {}) } });
     modalDirty = true; S.bfind = { done: true, sources: r.sources, entry: r.entry };
   } catch (e) { const msg = String((e && e.message) || e), st = (msg.match(/\[(\d{3})[^\]]*\]/) || [])[1] || "", code = (msg.match(/\b([A-Z_]{8,})\b/) || [])[1] || "";
-    const why = /SERVICE_DISABLED|has not been used|is disabled|API_DISABLED/i.test(msg) ? "AI 기능이 아직 켜지는 중이다. 켠 직후라면 5~10분 뒤 다시 해 보자."
+    const why = /aiplatform|Vertex AI/i.test(msg) && /SERVICE_DISABLED|has not been used|is disabled|PERMISSION_DENIED|403/i.test(msg) ? "Vertex AI 쪽이 아직 켜져 있지 않다. Firebase 콘솔 → AI Logic → 설정에서 Vertex AI Gemini API를 사용 설정해 주세요(켠 직후면 5~10분 기다리기)."
+      : /SERVICE_DISABLED|has not been used|is disabled|API_DISABLED/i.test(msg) ? "AI 기능이 아직 켜지는 중이다. 켠 직후라면 5~10분 뒤 다시 해 보자."
       : /API_KEY_SERVICE_BLOCKED|API key not valid|blocked/i.test(msg) ? "사이트 키가 AI 기능을 쓰도록 허락되어 있지 않다(키 제한)."
       : /BILLING|billing/i.test(msg) ? "결제 계정 연결 문제다."
       : st === "404" ? "AI 모델 이름을 찾지 못했다."
