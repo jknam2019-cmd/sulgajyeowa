@@ -11,6 +11,7 @@ import { getAuth, signInAnonymously, signInWithPopup, GoogleAuthProvider, signOu
 import { getFirestore, connectFirestoreEmulator, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteField, onSnapshot, writeBatch, query, where } from "firebase/firestore";
 import { getMessaging, getToken, deleteToken, isSupported } from "firebase/messaging";
 import { getAI, getGenerativeModel, GoogleAIBackend, VertexAIBackend } from "firebase/ai";
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 import { getStorage, connectStorageEmulator, ref, uploadBytes, getBlob, getMetadata } from "firebase/storage";
 
 const CFG = window.HB_FIREBASE || null;
@@ -51,7 +52,10 @@ let app, auth, db, storage = null, uid = null, mid = null, isAdmin = false, isMe
 
 const ready = (async () => {
   if (!CFG || !CFG.apiKey || !CFG.projectId) { note("firebase-config.js에 Firebase 설정값을 넣어야 저장·로그인이 된다. 지금은 기본 데이터로만 본다.", 20000); return false; }
-  app = initializeApp(CFG); auth = getAuth(app); db = getFirestore(app);
+  app = initializeApp(CFG);
+  // App Check(reCAPTCHA Enterprise): 우리 사이트에서 온 요청임을 증명. 키가 있을 때만
+  if (CFG.appCheckKey && !CFG.emulator) try { initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(CFG.appCheckKey), isTokenAutoRefreshEnabled: true }); } catch (e) { console.warn("appcheck", e); }
+  auth = getAuth(app); db = getFirestore(app);
   if (CFG.useStorage && CFG.storageBucket) { storage = getStorage(app); bucket = CFG.storageBucket; }
   if (CFG.emulator) { const h = CFG.emulatorHost || "127.0.0.1";
     connectAuthEmulator(auth, `http://${h}:9099`, { disableWarnings: true }); connectFirestoreEmulator(db, h, 8080); if (storage) connectStorageEmulator(storage, h, 9199); }
