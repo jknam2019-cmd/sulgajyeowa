@@ -130,7 +130,7 @@ ready.then(async () => { if (!HB.push.ready() || HB.push.state() !== "on") retur
 
 // ── 술 정보 찾기(Firebase AI Logic · Gemini + 구글 검색 근거) ──
 // 콘솔에서 AI Logic을 켜야 동작한다. 결과는 초안이며, 화면에 '구글 검색 추천'과 출처를 함께 보여 줘야 한다(구글 규칙).
-const AI_MODELS = () => [CFG.aiModel || "gemini-3.8-flash", "gemini-3.5-flash-lite"];
+const AI_MODELS = () => [...new Set([CFG.aiModel || "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"])];
 HB.ai = {
   ready: () => !!(app && !CFG.emulator && CFG.ai !== false),
   async ask(prompt) { const ai = getAI(app, { backend: new GoogleAIBackend() }); let last;
@@ -138,7 +138,7 @@ HB.ai = {
       try { const model = getGenerativeModel(ai, { model: mn, tools: [{ googleSearch: {} }], generationConfig: { temperature: 0.2 } });
         const res = (await model.generateContent(prompt)).response, c = res.candidates && res.candidates[0], gm = (c && c.groundingMetadata) || {};
         return { text: res.text(), entry: (gm.searchEntryPoint && gm.searchEntryPoint.renderedContent) || "", sources: (gm.groundingChunks || []).map(x => x.web).filter(w => w && w.uri).map(w => ({ uri: w.uri, title: w.title || w.uri })), model: mn };
-      } catch (e) { last = e; console.warn("ai", mn, e); if (!/not.?found|404|not supported|unsupported|is not available/i.test(String((e && e.message) || ""))) break; } }
+      } catch (e) { last = e; console.warn("ai", mn, e); if (!/\[404|not.?found|not supported|unsupported|is not available|INVALID_ARGUMENT.*model/i.test(String((e && e.message) || ""))) break; } }
     throw last; }
 };
 

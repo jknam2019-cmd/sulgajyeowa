@@ -1361,7 +1361,7 @@ function bhelpDraw() { const f = $("#bform"), box = $("#bhelp"); if (!f || !box)
   if (!f.dataset.id && h.have.length) parts.push(`<div class="bh"><b>이미 술장에 있다</b>${h.have.map(b => `<button type="button" class="chip" data-ob="${esc(b.id)}">${esc(b.ko)} 열기 →</button>`).join("")}</div>`);
   if (h.ex.length) parts.push(`<div class="bh"><b>주류 설명의 예시 병</b>${h.ex.map((x, i) => `<button type="button" class="chip" data-bex="${i}">${esc(x.ko)} <span class="muted">${esc(x.en)}</span> · 이걸로 채우기</button>`).join("")}</div>`);
   if (st.busy) parts.push('<div class="bh"><span class="spin"></span> 구글 검색으로 찾는 중… (10초쯤)</div>');
-  else if (st.err) parts.push(`<div class="bh err">${esc(st.err)}</div>`);
+  else if (st.err) parts.push(`<div class="bh err">${esc(st.err)}${st.detail ? `<div class="srcs" style="user-select:text;-webkit-user-select:text">자세히: ${esc(st.detail)}</div>` : ""}</div>`);
   else if (st.done) parts.push(`<div class="bh ok"><b>✨ 찾은 내용으로 채웠다</b> 저장 전에 한 번 확인해 주세요. AI가 틀릴 수 있다.${st.sources && st.sources.length ? `<div class="srcs">출처: ${st.sources.slice(0, 5).map(x => `<a href="${esc(x.uri)}" target="_blank" rel="noopener">${esc(x.title)}</a>`).join(" · ")}</div>` : ""}<div class="gse"></div></div>`);
   box.innerHTML = parts.join(""); S.bhints = h;
   const g = box.querySelector(".gse"); if (g && st.entry) { const r = g.attachShadow({ mode: "open" }); r.innerHTML = st.entry; } }
@@ -1393,8 +1393,15 @@ async function bottleFind() { const f = $("#bform"); if (!f) return; const q = f
     const S6 = ["round", "square", "tall", "squat", "tri", "wine", "mini", "jar", "ball", "deco", "korean"];
     if (j.look) bExt(f, { look: { s: S6.includes(j.look.s) ? j.look.s : "round", ...(hex(j.look.liq) ? { liq: hex(j.look.liq) } : {}), ...(hex(j.look.lab) ? { lab: hex(j.look.lab) } : {}) } });
     modalDirty = true; S.bfind = { done: true, sources: r.sources, entry: r.entry };
-  } catch (e) { const msg = String((e && e.message) || e);
-    S.bfind = { err: /permission|PERMISSION|403|not been used|disabled|API has not|api-not-enabled|firebasevertexai|firebaseml/i.test(msg) ? "AI 정보 찾기가 아직 켜져 있지 않다. Firebase 콘솔 → AI Logic → 시작하기 → Gemini Developer API를 켜 주세요." : /quota|429|RESOURCE_EXHAUSTED/i.test(msg) ? "잠시 너무 많이 찾았다. 1분 뒤 다시 해 보자." : "찾지 못했다: " + msg.slice(0, 120) }; }
+  } catch (e) { const msg = String((e && e.message) || e), st = (msg.match(/\[(\d{3})[^\]]*\]/) || [])[1] || "", code = (msg.match(/\b([A-Z_]{8,})\b/) || [])[1] || "";
+    const why = /SERVICE_DISABLED|has not been used|is disabled|API_DISABLED/i.test(msg) ? "AI 기능이 아직 켜지는 중이다. 켠 직후라면 5~10분 뒤 다시 해 보자."
+      : /API_KEY_SERVICE_BLOCKED|API key not valid|blocked/i.test(msg) ? "사이트 키가 AI 기능을 쓰도록 허락되어 있지 않다(키 제한)."
+      : /BILLING|billing/i.test(msg) ? "결제 계정 연결 문제다."
+      : st === "404" ? "AI 모델 이름을 찾지 못했다."
+      : st === "429" || /quota|RESOURCE_EXHAUSTED/i.test(msg) ? "잠시 너무 많이 찾았다. 1분 뒤 다시 해 보자."
+      : st === "403" || /PERMISSION_DENIED/i.test(msg) ? "AI 기능 사용 권한이 없다."
+      : "찾지 못했다.";
+    S.bfind = { err: why, detail: (st ? st + " " : "") + (code ? code + " · " : "") + msg.replace(/https?:\/\/\S+/g, "").slice(0, 260) }; }
   bhelpDraw(); }
 function fBottle({ id }) { setTimeout(bhelpDraw, 0);
   const m = model(), b = id ? m.byB[id] : { ko: "", en: "", cat: "whisky", type: "", origin: "", abv: "", desc: "", taste: ["", "", ""], serve: "", owned: true, level: "" };
