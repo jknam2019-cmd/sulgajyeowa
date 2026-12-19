@@ -398,7 +398,8 @@ const H3 = (() => {
     const seg = mob ? 14 : 22;
     await Promise.all(S.keys.flatMap(k => S.cabs[k].items.map(async it => {
       const im = await loadImg(await it.src); if (!im || !S || gen !== GEN) return;
-      const prof = profile(im), ar = im.naturalWidth / im.naturalHeight, h = BH, wpx = h * ar;
+      // 사진 높이를 모두 같게 맞추면 넓적한 병(코냑 디캔터 등)이 지나치게 커진다 → 가장 넓은 지름이 15cm를 넘지 않게 전체를 줄인다
+      const prof = profile(im), ar = im.naturalWidth / im.naturalHeight, d0 = 2 * prof.rmax * BH * ar, h = BH * Math.min(1, .15 / Math.max(d0, 1e-3)), wpx = h * ar;
       const g = new Geo(), rows = prof.rows.map(([v, rr]) => [(1 - v) * h, Math.max(.002, rr * wpx)]);
       rows.sort((p, q) => p[0] - q[0]);
       g.lathe(0, 0, rows, seg, C(1, 1, 1, .8), (x, y) => [prof.cx + x / wpx, 1 - y / h]);
