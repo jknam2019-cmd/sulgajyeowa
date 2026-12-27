@@ -360,7 +360,23 @@ const H3 = (() => {
   async function phTex(root) { if (PH) return PH; const P = (root || "") + "img/ph/", ld = (n, srgb) => new Promise(r => TL().load(P + n, t => { t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = MOB() ? 4 : 8; if (srgb) t.colorSpace = T.SRGBColorSpace; r(t); }, undefined, () => r(null)));
     const names = [["walv_d.webp", 1], ["walv_n.webp"], ["walv_a.webp"], ["parquet_d.webp", 1], ["parquet_n.webp"], ["parquet_a.webp"], ["plaster_n.webp"], ["oakv_d.webp", 1], ["oakv_n.webp"], ["plaster_d.webp", 1]];
     const t = await Promise.all(names.map(([n, s2]) => ld(n, s2))); PH = { wd: t[0], wn: t[1], wa: t[2], pd: t[3], pn: t[4], pa: t[5], pln: t[6], od: t[7], on: t[8], pld: t[9] }; return PH; }
-  function mats() { if (R3.M) return R3.M; const V2 = (a, b) => new T.Vector2(a, b);
+  // 선반 LED 빛: 예전 엔진과 같은 계산(각 칸 위 LED에서 아래로 갈수록 약해지는 빛)을 실사 재질에 더한다. 면광원보다 훨씬 가볍다
+  let LU = null;
+  function ledify(m) { m.onBeforeCompile = sh => { Object.assign(sh.uniforms, LU);
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vLedP;").replace("#include <project_vertex>", "#include <project_vertex>\nvLedP = (modelMatrix * vec4(transformed, 1.)).xyz;");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vLedP; uniform vec3 uCMin[6]; uniform vec3 uCMax[6]; uniform vec3 uCLed[6]; uniform vec2 uCPitch[6]; uniform int uNC;")
+        .replace("#include <opaque_fragment>", `{ vec3 nW = normalize((vec4(normal, 0.) * viewMatrix).xyz); vec3 ledL = vec3(0.);
+          for (int i = 0; i < 6; i++) { if (i >= uNC) break; vec3 a = uCMin[i], b = uCMax[i];
+            if (vLedP.x > a.x - .01 && vLedP.x < b.x + .01 && vLedP.y > a.y && vLedP.y < b.y && vLedP.z > a.z - .02 && vLedP.z < b.z + .06) {
+              float rel = (vLedP.y - uCPitch[i].x) / uCPitch[i].y; float fy = (1. - fract(rel)) * uCPitch[i].y; if (rel < 0. || rel > uCLed[i].y) fy = 1.;
+              vec3 ll = normalize(vec3(vLedP.x, vLedP.y + fy - .015, b.z - .05) - vLedP); float fall = exp(-fy * 4.2) * 1.25 + .18; float dz = clamp((vLedP.z - a.z) / (b.z - a.z), 0., 1.);
+              ledL += vec3(1., .82, .6) * uCLed[i].x * fall * (.55 + .45 * dz) * (.45 + .75 * max(dot(nW, ll), 0.)); } }
+          outgoingLight += diffuseColor.rgb * ledL * 2.2; }
+        #include <opaque_fragment>`); };
+    return m; }
+  function mats() { if (R3.M) return R3.M;
+    LU = { uCMin: { value: [] }, uCMax: { value: [] }, uCLed: { value: [] }, uCPitch: { value: [] }, uNC: { value: 0 } };
+    for (let i = 0; i < 6; i++) { LU.uCMin.value.push(new T.Vector3()); LU.uCMax.value.push(new T.Vector3()); LU.uCLed.value.push(new T.Vector3()); LU.uCPitch.value.push(new T.Vector2()); } const V2 = (a, b) => new T.Vector2(a, b);
     const M2 = {
       wood: new T.MeshPhysicalMaterial({ map: PH.wd, normalMap: PH.wn, roughnessMap: PH.wa, vertexColors: true, color: new T.Color(.62, .5, .42), roughness: 1, clearcoat: .12, clearcoatRoughness: .4, envMapIntensity: .12, normalScale: V2(.5, .5) }),
       flute: new T.MeshPhysicalMaterial({ map: TX.flutes, bumpMap: TX.flutes, bumpScale: 2, vertexColors: true, color: new T.Color(.75, .62, .52), roughness: .75, clearcoat: .15, envMapIntensity: .15 }),
@@ -375,6 +391,7 @@ const H3 = (() => {
       lattice: new T.MeshStandardMaterial({ map: TX.lattice, emissive: new T.Color(1, .82, .6), emissiveMap: TX.lattice, emissiveIntensity: 0, roughness: .9, side: T.DoubleSide }),
       drawers: new T.MeshPhysicalMaterial({ map: TX.drawers, roughness: .35, clearcoat: 1, clearcoatRoughness: .08 }), lowdoors: new T.MeshPhysicalMaterial({ map: TX.lowdoors, roughness: .35, clearcoat: 1, clearcoatRoughness: .08 }),
       blob: new T.MeshBasicMaterial({ color: 0x000000, map: TX.blob, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }) };
+    for (const k of ["wood", "flute", "lacq", "plain", "drawers", "lowdoors", "black"]) ledify(M2[k]);
     return (R3.M = M2); }
   // 방·술장 메시와 빛을 세운다(병은 따로 들어온다)
   function assemble(mob) { S.shDirty = true; const Mt = mats(), root = S.root, add = (geo, mat, cast = true) => { if (!geo) return null; const m = new T.Mesh(geo, mat); m.castShadow = cast; m.receiveShadow = true; root.add(m); return m; };
@@ -383,8 +400,7 @@ const H3 = (() => {
     for (const k of S.keys) { const c = S.cabs[k];
       // 선반 LED: 빛나는 띠 + 술장 안쪽을 비추는 면광원 하나
       const lm = new T.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }); lm.userData.own = true; const l = S.leds.find(x => x.key === k); if (l && l.geo) add(l.geo, lm, false); c.ledMat = lm;
-      // 앞면 안쪽에 세운 면광원이 뒤를 향해 비춘다: 선반마다의 LED 띠가 병 앞면과 뒤판을 고르게 비추는 효과, 바닥·방으로는 새지 않는다
-      const [a0, y0, z0, a1, y1] = c.led, ra = new T.RectAreaLight(0xffd8b0, 0, a1 - a0 - .02, y1 - y0 - .02); ra.position.set((a0 + a1) / 2, (y0 + y1) / 2, -.03); ra.lookAt((a0 + a1) / 2, (y0 + y1) / 2, -1); root.add(ra); c.ra = ra;
+
       // 천장 스포트: 술장 정면 위에서
       const cx = (c.x0 + c.x1) / 2, sp = new T.SpotLight(0xffd9b0, 0, 0, .36, .8, 2); sp.position.set(cx, c.h + 1.6, 1.1); sp.target.position.set(cx, c.h * .5, -.3);
       sp.castShadow = true; sp.shadow.mapSize.set(mob ? 512 : 1024, mob ? 512 : 1024); sp.shadow.bias = -.0004; sp.shadow.normalBias = .02; sp.shadow.radius = 4;
@@ -421,9 +437,10 @@ const H3 = (() => {
     VP = M.mul(M.persp(CFG.fov, W / H, .05, 60), M.look(cam.p, cam.t, [0, 1, 0]));
     const c3 = R3.camera; c3.fov = CFG.fov * 180 / Math.PI; c3.aspect = W / H; c3.updateProjectionMatrix(); c3.position.set(cam.p[0], cam.p[1], cam.p[2]); c3.lookAt(cam.t[0], cam.t[1], cam.t[2]);
     // 불빛: 고른 술장만 선반 LED가 켜지고 위 스포트가 세진다
+    LU.uNC.value = Math.min(6, S.keys.length); S.keys.slice(0, 6).forEach((k, i) => { const c = S.cabs[k], e = c.led; LU.uCMin.value[i].set(e[0], e[1], e[2]); LU.uCMax.value[i].set(e[3], e[4], e[5]); LU.uCLed.value[i].set(DBG.ra * (S.led[k] || 0) * (c.kor ? .42 : 1), c.R, 0); LU.uCPitch.value[i].set(c.rowBase, c.pitch); });
     for (const k of S.keys) { const c = S.cabs[k], l = S.led[k] || 0;
-      if (c.ledMat) c.ledMat.color.setRGB(1, .86, .66).multiplyScalar(.05 + l * .5);
-      if (c.ra) c.ra.intensity = DBG.ra * l * (c.kor ? .7 : 1); if (c.sp) c.sp.intensity = DBG.sp * (5 + 12 * l);
+      if (c.ledMat) c.ledMat.color.setRGB(1, .86, .66).multiplyScalar(.08 + l * 1.5);
+      if (c.sp) c.sp.intensity = DBG.sp * (3 + 13 * l);
       for (const d of c.doors) if (d.g) d.g.rotation.y = d.sign < 0 ? -d.ang : d.ang; }
     // 네온: 예전처럼 더하기 합성, 고른 술장일수록 밝게(톤 보정 노출만큼 보정)
     for (const o of S.signs) { const l = S.led[o.key] || 0; o.mat.color.setScalar((1 + .55 * l) * 1.25); }
