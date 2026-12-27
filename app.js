@@ -1047,6 +1047,11 @@ const dOf = s => new Date(s + "T00:00:00");
 // 그 날이 든 주(일~토)
 function weekOf(day) { const d = dOf(day), a = new Date(d); a.setDate(d.getDate() - d.getDay()); const b = new Date(a); b.setDate(a.getDate() + 6); return [ymd(a), ymd(b)]; }
 const BAR = { ok: null, sig: {}, drag: null, dj: false, yt: null, ytReady: false, ytVid: "", built: false };
+// ── 음악은 '오늘 계획'에 붙고, 오늘 계획이 없으면 언제나 쓸 수 있는 '자유 턴테이블'(sessions/s_jukebox)에 붙는다 ──
+const JB = "s_jukebox";
+const isJB = s => !!s && s.id === JB;
+function musicSess(td) { const s = barPlan(td || today()); return s && s.date === (td || today()) ? s : S.jukebox || { id: JB, kind: "jukebox", music: {} }; }
+const sessOf = id => (id === JB ? S.jukebox || { id: JB, kind: "jukebox", music: {} } : S.sessions.find(z => z.id === id));
 function barPlan(td) { if (!S.bar) S.bar = { sid: null, day: null, music: false };
   const has = id => S.sessions.some(s => s.id === id);
   if (S.bar.sid && has(S.bar.sid)) return S.sessions.find(s => s.id === S.bar.sid);
@@ -1148,11 +1153,11 @@ function barHud(s, td) {
   const kd = s && kindOf(s), canOpen = s && S.admin && s.date === td, open = s && s.barOpen && s.date === td;
   $("#bhud").innerHTML = s ? `<span class="now" data-sopen="${esc(s.id)}" title="자세히 보기">지금 바 · <span class="${kd === "host" ? "kh" : "ka"}">${KIND[kd]}</span> <b>${esc(s.title || (kd === "ask" ? "한잔 하고 싶어요" : "한잔 합시다"))}</b> · ${+s.date.slice(5, 7)}/${+s.date.slice(8)}(${DOW[dOf(s.date).getDay()]})${s.time ? " " + esc(s.time) : ""}</span>
     ${canOpen ? `<button class="btn sm ${open ? "closeb" : "openb"}" data-bopen="${esc(s.id)}">${open ? "CLOSE · 불 끄기" : "OPEN · 불 켜기"}</button>` : ""}<button class="btn sm" data-bmusic>🎵 음악</button>`
-    : `<span class="now">다가오는 계획이 없다</span>`;
-  const mp = $("#mpanel"); mp.hidden = !S.bar.music || !s;
+    : `<span class="now">다가오는 계획이 없다</span><button class="btn sm" data-bmusic>🎵 음악</button>`;
+  const ms = musicSess(td), mp = $("#mpanel"); mp.hidden = !S.bar.music;
   if (!mp.hidden) { const a = document.activeElement, fid = a && mp.contains(a) && a.id, sel = fid && a.selectionStart != null ? [a.selectionStart, a.selectionEnd] : null, st = mp.scrollTop;
     const u = $("#songu"), tt = $("#songt"); if (u) S.ytQ = u.value; if (tt) S.ytT = tt.value;
-    mp.innerHTML = musicHTML(s); mp.scrollTop = st;
+    mp.innerHTML = musicHTML(ms); mp.scrollTop = st;
     if (fid) { const n = document.getElementById(fid); if (n) { n.focus({ preventScroll: true }); if (sel && n.setSelectionRange) try { n.setSelectionRange(...sel); } catch {} } } }
   dockSoon();
 }
@@ -1161,7 +1166,7 @@ const vidOf = u => { u = String(u || "").trim(); const mm = u.match(/(?:[?&]v=|y
 const songKey = r => `${r.by}:${r.song.ts}`;
 function songQueue(s) { const mu = s.music || {}, played = new Set(mu.played || []), cur = mu.cur && mu.cur.key;
   return S.rsvps.filter(r => r.sid === s.id && r.song && r.song.vid && !played.has(songKey(r)) && songKey(r) !== cur).sort((a, b) => a.song.ts - b.song.ts); }
-function canSong(s) { if (!S.me || !S.canWrite) return false; if (S.admin) return true; const my = rsvpOf(s.id, S.me); return kindOf(s) === "ask" ? s.by === S.me || !!(my && my.go === "yes") : !!(my && my.go === "yes"); }
+function canSong(s) { if (!S.me || !S.canWrite) return false; if (S.admin || isJB(s)) return true; const my = rsvpOf(s.id, S.me); return kindOf(s) === "ask" ? s.by === S.me || !!(my && my.go === "yes") : !!(my && my.go === "yes"); }
 const ytThumb = v => `https://i.ytimg.com/vi/${v}/hqdefault.jpg`;
 const songItem = r => ({ key: songKey(r), uid: r.by, vid: r.song.vid, title: r.song.title || "", ch: r.song.ch || "" });
 // 다음 곡: '다시 듣기' 신청이 먼저, 그다음 아직 안 튼 신청곡
@@ -1187,7 +1192,7 @@ async function ytSearch(sid, q) { const key = ytKey(); S.ytRes = { sid, q, busy:
   } catch { S.ytRes = { sid, q, err: "인터넷 연결을 확인하자. 링크를 붙여 넣어도 된다.", items: [] }; }
   render(); }
 async function songPut(sid, vid, title, ch) { const my = rsvpOf(sid, S.me);
-  if (await put(`rsvps/${sid}__${S.me}`, { sid, by: S.me, go: (my && my.go) || "yes", picks: (my && my.picks) || [], ts: my ? my.ts : Date.now(), upd: Date.now(), ...(my && my.goAt ? { goAt: my.goAt } : {}), song: { vid, title, ch, ts: Date.now() } })) { S.ytQ = S.ytT = ""; S.ytRes = null; toast("신청했다! 차례가 오면 바에서 흘러나온다"); render(); } }
+  if (await put(`rsvps/${sid}__${S.me}`, { sid, by: S.me, go: sid === JB ? "jb" : (my && my.go) || "yes", picks: (my && my.picks) || [], ts: my ? my.ts : Date.now(), upd: Date.now(), ...(my && my.goAt ? { goAt: my.goAt } : {}), song: { vid, title, ch, ts: Date.now() } })) { S.ytQ = S.ytT = ""; S.ytRes = null; toast("신청했다! 차례가 오면 바에서 흘러나온다"); render(); } }
 function musicHTML(s) { const mu = s.music || {}, cur = mu.cur, up = upNext(s), hist = histOf(s), on = !!(mu.on && cur), sid = esc(s.id);
   const my = S.me && rsvpOf(s.id, S.me), mine = my && my.song && my.song.vid && !(mu.played || []).includes(songKey(my)) && !(cur && cur.key === songKey(my)) ? my.song : null;
   const yurl = v => "https://music.youtube.com/watch?v=" + v, bg = v => v ? ` style="background-image:url('${ytThumb(v)}')"` : "";
@@ -1202,6 +1207,7 @@ function musicHTML(s) { const mu = s.music || {}, cur = mu.cur, up = upNext(s), 
     : `<p class="muted" style="font-size:13px">${kindOf(s) === "host" ? "'갈게요!'로 참가하면 한 곡을 신청할 수 있다." : "이 계획을 올린 사람과 함께 가는 사람이 한 곡씩 신청할 수 있다."}</p>`;
   const vslot = !!(cur && mu.on && BAR.dj && S.local);
   return `<div class="dhead"><b>🎵 바의 턴테이블</b><button class="btn sm" data-bmusic aria-label="닫기">닫기</button></div>
+    <p class="muted" style="font-size:12.5px;margin:-4px 0 10px">${isJB(s) ? "오늘 계획이 없어 <b>자유 턴테이블</b>로 돌아간다. 누구나 한 곡씩 신청할 수 있다." : `오늘 계획 <b>${esc(s.title || "")}</b>의 턴테이블이다.`}</p>
     <div class="nowp${on ? " on" : ""}${cur ? "" : " none"}${vslot ? " vid" : ""}">
       ${vslot ? '<div class="vslot" id="vslot"><span>유튜브 재생 화면</span></div>' : ""}<div class="sleeve"><div class="lp"><i${bg(cur && cur.vid)}></i></div><div class="cover"${bg(cur && cur.vid)}>${cur ? "" : "<span>♪</span>"}</div></div>
       <div class="ni"><small>${on ? '<span class="eq"><i></i><i></i><i></i></span>NOW PLAYING' : cur ? "잠시 멈춤" : "조용한 바"}</small>
@@ -1211,7 +1217,7 @@ function musicHTML(s) { const mu = s.music || {}, cur = mu.cur, up = upNext(s), 
     <h4>다음 곡 <span>${up.length}</span></h4><ul class="q">${up.map(qRow).join("") || '<li class="muted">비어 있다</li>'}</ul>
     <h4>지난 곡 <span>${hist.length}</span>${hist.length && canRe ? `<em>${S.admin ? "누르면 다시 튼다" : "누르면 다시 듣기 신청"}</em>` : ""}</h4><ul class="q hist">${hist.map(hRow).join("") || '<li class="muted">아직 틀었던 곡이 없다</li>'}</ul>
     <h4>한 곡 신청하기 <span class="muted" style="font-weight:400">(1인 1곡, 틀고 나면 다시 신청)</span></h4>${form}`; }
-async function musicSet(s, mu) { const { id: _, ...rest } = s; return put(`sessions/${s.id}`, { ...rest, music: mu }); }
+async function musicSet(s, mu) { const { id: _, ...rest } = s; return put(`sessions/${s.id}`, { ...rest, ...(isJB(s) ? { kind: "jukebox", jukebox: true } : {}), music: mu }); }
 async function musicNext(s, startOn) { const mu = { ...(s.music || {}) }, played = new Set(mu.played || []); if (mu.cur) played.add(mu.cur.key);
   const re = [...(mu.re || [])]; let next = null;
   if (re.length) { const { re: _r, by: _b, ...it } = re.shift(); next = it; }
@@ -1235,8 +1241,8 @@ document.addEventListener("scroll", e => { if (e.target && e.target.id === "mpan
 // 유튜브 재생기(설치형·관리자 기기)
 function ytEnsure() { if (BAR.yt || !S.local) return; BAR.yt = "loading";
   window.onYouTubeIframeAPIReady = () => { BAR.yt = new YT.Player("ytp", { width: "100%", height: "100%", playerVars: { autoplay: 1, playsinline: 1, rel: 0 },
-    events: { onReady: () => { BAR.ytReady = true; render(); }, onStateChange: e => { if (e.data === 0 && BAR.dj) { const s = barPlan(today()); if (s) musicNext(s, true); } },
-      onError: () => { if (BAR.dj) { toast("이 곡은 재생할 수 없어 다음 곡으로 넘긴다"); const s = barPlan(today()); if (s) musicNext(s, true); } } } }); };
+    events: { onReady: () => { BAR.ytReady = true; render(); }, onStateChange: e => { if (e.data === 0 && BAR.dj) musicNext(musicSess(), true); },
+      onError: () => { if (BAR.dj) { toast("이 곡은 재생할 수 없어 다음 곡으로 넘긴다"); musicNext(musicSess(), true); } } } }); };
   const sc = document.createElement("script"); sc.src = "https://www.youtube.com/iframe_api"; sc.onerror = () => { BAR.yt = null; toast("유튜브 재생기를 불러오지 못했다(인터넷 연결 확인)"); }; document.head.appendChild(sc); }
 function ytSync(s) { const mu = (s && s.music) || {}, want = BAR.dj && S.local && mu.on && mu.cur ? mu.cur.vid : "";
   $("#ytdock").hidden = !(BAR.dj && S.local && mu.cur && mu.on); dockSoon();   // 멈추면 재생 화면도 숨긴다
@@ -1249,7 +1255,7 @@ async function barSync(m, s, td, w0, w1) {
     if (!BAR.ok) { $("#b3load").textContent = "이 기기·브라우저에서는 3D 바를 그릴 수 없다(WebGL2 필요). 왼쪽 달력과 일정은 그대로 쓸 수 있다."; return; }
     bindBar(); B3.onFrame = barTags; BAR.building = B3.build("").then(ok => { BAR.built = ok; $("#b3load").classList.add("off"); BAR.sig = {}; render(); }); }
   if (!BAR.ok) return;
-  barShift(); ytSync(s);
+  barShift(); ytSync(musicSess(td));
   if (!BAR.built) return;
   const kinds = {}; S.sessions.forEach(x => { (kinds[x.date] = kinds[x.date] || new Set()).add(kindOf(x)); });
   const sc = [S.cal.y, S.cal.m, td, S.bar.day, JSON.stringify(Object.entries(kinds).map(([k, v]) => k + [...v].join("")))].join("|");
@@ -1263,10 +1269,10 @@ async function barSync(m, s, td, w0, w1) {
   if (BAR.sig.st !== ss) { BAR.sig.st = ss; B3.setStools(gs); }
   const open = !!(s && s.barOpen && s.date === td), so = String(open);
   if (BAR.sig.open !== so) { const first = BAR.sig.open === undefined; BAR.sig.open = so; B3.setOpen(open, first); }
-  const spin = !!(s && s.music && s.music.on && s.music.cur); if (BAR.sig.spin !== spin) { BAR.sig.spin = spin; B3.setSpin(spin); }
-  const cv = s && s.music && s.music.cur && s.music.cur.vid ? ytThumb(s.music.cur.vid) : ""; if (BAR.sig.cover !== cv) { BAR.sig.cover = cv; B3.setCover(cv); }
+  const mz = musicSess(td).music || {}, spin = !!(mz.on && mz.cur); if (BAR.sig.spin !== spin) { BAR.sig.spin = spin; B3.setSpin(spin); }
+  const cv = mz.cur && mz.cur.vid ? ytThumb(mz.cur.vid) : ""; if (BAR.sig.cover !== cv) { BAR.sig.cover = cv; B3.setCover(cv); }
 }
-function barShift() { const w = $("#barwrap").clientWidth, desk = w >= 900, foc = !!(S.bar && S.bar.music && B3.ready && barPlan(today()));
+function barShift() { const w = $("#barwrap").clientWidth, desk = w >= 900, foc = !!(S.bar && S.bar.music && B3.ready);
   B3.shift = desk ? (foc ? .3 : -.06) : 0;   // 큰 화면: 음악 창이 오른쪽에 있으니 턴테이블은 왼쪽으로
   const v = foc ? B3.ttView(!desk) : desk ? { t: [-.62, 1.5, -.4], d: 6.3, yaw: -.06, pitch: .06 } : { t: [-.4, 1.5, -.4], d: 7.6, yaw: -.05, pitch: .06 };
   const k = JSON.stringify(v); if (BAR.sig.view === k) return; const glide = BAR.sig.view !== undefined && B3.ready; BAR.sig.view = k; B3.setView(v, glide ? 900 : 0); }
@@ -1851,7 +1857,7 @@ document.addEventListener("click", async e => {
   if (d.bmusic !== undefined) { S.bar.music = !S.bar.music; return render(); }
   if (d.bopen) { const x = S.sessions.find(s => s.id === d.bopen); if (!x) return; const on = !x.barOpen, { id: _, ...rest } = x;
     if (await put(`sessions/${x.id}`, { ...rest, barOpen: on, music: on ? rest.music || {} : { ...(rest.music || {}), on: false } })) toast(on ? "바 불을 켰다. 어서 오세요!" : "바 불을 껐다. 오늘도 수고했다!"); return; }
-  if (d.mplay !== undefined || d.mnext !== undefined || d.mstop !== undefined) { const x = barPlan(today()); if (!x || !S.admin) return;
+  if (d.mplay !== undefined || d.mnext !== undefined || d.mstop !== undefined) { const x = musicSess(); if (!x || !S.admin) return;
     if (d.mstop !== undefined) { await musicSet(x, { ...(x.music || {}), on: false }); return; }
     BAR.dj = true; if (S.local) ytEnsure();
     if (d.mplay !== undefined && x.music && x.music.cur) { await musicSet(x, { ...x.music, on: true }); return; }
@@ -1863,7 +1869,7 @@ document.addEventListener("click", async e => {
     try { const r = await fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + vid)); if (r.ok) { const j = await r.json(); if (!title) title = (j.title || "").slice(0, 60); ch = (j.author_name || "").replace(/ - Topic$/, "").slice(0, 40); } } catch {}
     return songPut(sid, vid, title, ch); }
   if (d.mpick !== undefined) { const f = $("#songf"), it = S.ytRes && S.ytRes.items[+d.mpick]; if (!f || !it) return; return songPut(f.dataset.sid, it.vid, it.title, it.ch); }
-  if (d.mre) { const [sid, key] = d.mre.split("|"), x = S.sessions.find(z => z.id === sid); if (!x) return; const it = histOf(x).find(h => h.key === key); if (!it) return;
+  if (d.mre) { const [sid, key] = d.mre.split("|"), x = sessOf(sid); if (!x) return; const it = histOf(x).find(h => h.key === key); if (!it) return;
     const mu = { ...(x.music || {}) }, item = { key: it.key, uid: it.uid, vid: it.vid, title: it.title || "", ch: it.ch || "" };
     if (S.admin) { const played = new Set(mu.played || []); if (mu.cur) played.add(mu.cur.key); BAR.dj = true; if (S.local) ytEnsure();
       if (await musicSet(x, { ...mu, on: true, cur: { ...item, at: Date.now() }, played: [...played], re: (mu.re || []).filter(r => r.key !== item.key), hist: histAdd(mu, item) })) toast(`다시 튼다 · ${item.title || "신청곡"}`); return; }
@@ -1933,7 +1939,7 @@ async function connect() {
       if (col in S.ov) S.ov[col] = Object.fromEntries(rows.map(r => [r.id, r]));
       else if (col === "made") S.made = Object.fromEntries(rows.map(r => [r.id, r]));
       else if (col === "meta") S.meta = Object.assign({}, ...rows.map(r => r));
-      else if (col === "sessions") { S.allSessions = rows; S.sessions = rows.filter(seeSess); }
+      else if (col === "sessions") { S.allSessions = rows; S.jukebox = rows.find(r => r.id === JB) || null; S.sessions = rows.filter(r => r.id !== JB && seeSess(r)); }
       else S[col] = rows;
       if (!snap.metadata.fromCache) got.add(col);
       if (got.size === cols.length) { clearTimeout(timer); $("#sync").textContent = "저장됨 · 자동 동기화"; }
