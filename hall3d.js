@@ -124,24 +124,71 @@ const H3 = (() => {
   const rnd = () => Math.random() * 4;
   // 선반 칸 안에서 k번째 병의 가운데 x
   function slotX(cab, bi, k, n) { const [a, b] = cab.inner[bi] || cab.inner[0], slots = Math.max(cab.per, n, 1), sw = (b - a - .06) / slots; return a + .03 + (slots - n) * sw / 2 + sw * (k + .5); }
-  // ── 간판: 놋쇠 옆면 + 아이보리 글자면 + 뒤 벽에 번지는 후광(바 간판과 같은 결) ──
+  // ── 네온 간판 ──
+  // 글꼴에 기대지 않는다: 굵은 글씨를 그린 뒤 가운데 뼈대만 남기고(세선화), 그 뼈대를 따라 일정한 굵기의 유리관을 구부려 그린다
   const SF = `"Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", "Noto Sans CJK KR", "Noto Sans CJK JP", sans-serif`;
-  function makeSign(cab) { const g = cab.sign; if (!g || !S || !S.root) return;
-    const old = S.signs.find(o => o.key === cab.key); if (old) { S.root.remove(old.grp); old.grp.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.map && o.material.map.dispose(); o.material.dispose(); } }); S.signs.splice(S.signs.indexOf(old), 1); }
-    const FS = 220, SK2 = FS / .15, font = `800 ${FS}px ${SF}`, small = `700 ${FS * .42}px ${SF}`, sub = `600 ${FS * .36}px ${SF}`, pad = 160;
-    const mx = document.createElement("canvas").getContext("2d"); mx.font = font; const w1 = mx.measureText(g.name).width; mx.font = small; const w2 = mx.measureText(g.n + "병").width; mx.font = sub; const w3 = g.sub ? mx.measureText(g.sub).width : 0;
-    const cw = Math.ceil(Math.max(w1 + FS * .25 + w2, w3) + pad * 2), ch = Math.ceil(FS * 1.1 + (g.sub ? FS * .55 : 0) + pad * 2), by = pad + FS * .85;
-    const draw = (fill, blur) => { const c = document.createElement("canvas"); c.width = cw; c.height = ch; const x = c.getContext("2d"); x.fillStyle = fill; x.textBaseline = "alphabetic";
-      const once = () => { let X = (cw - (w1 + FS * .25 + w2)) / 2; x.font = font; x.fillText(g.name, X, by); x.font = small; x.fillText(g.n + "병", X + w1 + FS * .25, by); if (g.sub) { x.font = sub; x.fillText(g.sub, (cw - w3) / 2, by + FS * .5); } };
-      if (blur) { x.filter = `blur(${blur}px)`; once(); x.filter = `blur(${blur * .4}px)`; once(); } else once(); const t = texFrom(c, false); t.flipY = true; t.needsUpdate = true; return t; };
-    const grp = new T.Group(), w = cw / SK2, h = ch / SK2, yt = g.y + (g.sub ? .02 : 0), y0 = yt - (ch - by) / SK2, cx = g.cx, cy = y0 + h / 2, z = g.z;
-    const face = new T.MeshStandardMaterial({ map: draw("#ffffff"), transparent: true, depthWrite: false, color: 0xf3e7d2, roughness: .5, emissive: new T.Color(1, .9, .74), emissiveIntensity: .2 }); face.emissiveMap = face.map;
-    const side = new T.MeshStandardMaterial({ map: face.map, transparent: true, depthWrite: false, color: 0x6b4c26, roughness: .4, metalness: .85 });
-    for (let i = 0; i < 4; i++) { const m = new T.Mesh(new T.PlaneGeometry(w, h), side); m.position.set(cx, cy, z + .004 + i * .005); m.renderOrder = 2; grp.add(m); }
-    const f = new T.Mesh(new T.PlaneGeometry(w, h), face); f.position.set(cx, cy, z + .026); f.renderOrder = 3; grp.add(f);
-    const halo = new T.MeshBasicMaterial({ map: draw(g.neon || "#ffd08a", 40), transparent: true, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false, opacity: .5 });
-    const hm = new T.Mesh(new T.PlaneGeometry(w * 1.08, h * 1.12), halo); hm.position.set(cx, cy, z + .002); hm.renderOrder = 1; grp.add(hm);
-    S.root.add(grp); S.signs.push({ grp, face, halo, key: cab.key }); kick(); }
+  const SK = 640, SFS = .17 * SK; // 1m = 640px, 글자 높이 17cm
+  // Zhang-Suen 세선화: 1px 굵기 가운데 선
+  function thin(m, w, h) { const P = (x, y) => m[y * w + x]; let ch = true; const del = [];
+    while (ch) { ch = false;
+      for (let it = 0; it < 2; it++) { del.length = 0;
+        for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { if (!m[y * w + x]) continue;
+          const p2 = P(x, y - 1), p3 = P(x + 1, y - 1), p4 = P(x + 1, y), p5 = P(x + 1, y + 1), p6 = P(x, y + 1), p7 = P(x - 1, y + 1), p8 = P(x - 1, y), p9 = P(x - 1, y - 1);
+          const B = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9; if (B < 2 || B > 6) continue;
+          const A = (!p2 && p3) + (!p3 && p4) + (!p4 && p5) + (!p5 && p6) + (!p6 && p7) + (!p7 && p8) + (!p8 && p9) + (!p9 && p2); if (A !== 1) continue;
+          if (it === 0 ? (p2 * p4 * p6 || p4 * p6 * p8) : (p2 * p4 * p8 || p2 * p6 * p8)) continue; del.push(y * w + x); }
+        if (del.length) { ch = true; for (const i of del) m[i] = 0; } } }
+    return m; }
+  // 글씨 한 조각 → 유리관 뼈대 캔버스(흰색 1px 선)
+  function skeleton(text, fs) { const c = document.createElement("canvas"), x = c.getContext("2d", { willReadFrequently: true }); x.font = `700 ${fs}px ${SF}`;
+    const w = Math.ceil(x.measureText(text).width + fs * .4), h = Math.ceil(fs * 1.5); c.width = w; c.height = h;
+    x.font = `700 ${fs}px ${SF}`; x.textBaseline = "alphabetic"; x.fillStyle = "#fff"; x.fillText(text, fs * .2, fs * 1.12);
+    const d = x.getImageData(0, 0, w, h), m = new Uint8Array(w * h); for (let i = 0; i < m.length; i++) m[i] = d.data[i * 4 + 3] > 110 ? 1 : 0;
+    const orig = m.slice(); thin(m, w, h);
+    // 가운데점(·)처럼 작은 덩어리는 세선화로 사라질 수 있어 가운데 한 점을 되살린다
+    const seen = new Uint8Array(w * h), q = [];
+    for (let i0 = 0; i0 < m.length; i0++) { if (!orig[i0] || seen[i0]) continue; let sx = 0, sy = 0, n = 0, keep = false; q.length = 0; q.push(i0); seen[i0] = 1;
+      while (q.length) { const i = q.pop(), px = i % w, py = (i - px) / w; sx += px; sy += py; n++; if (m[i]) keep = true;
+        for (const j of [i - 1, i + 1, i - w, i + w]) if (j >= 0 && j < m.length && orig[j] && !seen[j]) { seen[j] = 1; q.push(j); } }
+      if (!keep) m[Math.round(sy / n) * w + Math.round(sx / n)] = 1; }
+    for (let i = 0; i < m.length; i++) { const v = m[i] ? 255 : 0; d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = 255; d.data[i * 4 + 3] = v; }
+    x.clearRect(0, 0, w, h); x.putImageData(d, 0, 0); return { c, w, h, base: fs * 1.12, lead: fs * .2 }; }
+  // 뼈대를 둥근 붓으로 굵히기(관 두께)
+  function stamp(dst, src, X, Y, r) { const n = Math.max(8, Math.round(r * 3)); dst.drawImage(src, X, Y);
+    for (let rr = r; rr > 0; rr -= Math.max(1, r / 3)) for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2; dst.drawImage(src, X + Math.cos(a) * rr, Y + Math.sin(a) * rr); } }
+  function makeSign(cab) { const g = cab.sign; if (!g) return;
+    const fs = SFS, cs = fs * .46, ss = fs * .4, gap = fs * .3, pad = Math.round(fs * 1.6);
+    const parts = [{ t: g.name, f: fs }, { t: g.n + "병", f: cs }], sub = g.sub ? { t: g.sub, f: ss } : null;
+    [...parts, ...(sub ? [sub] : [])].forEach(p => p.sk = skeleton(p.t, p.f));
+    const ink = p => p.sk.w - p.f * .4, l1 = ink(parts[0]) + gap + ink(parts[1]), tw = Math.max(l1, sub ? ink(sub) : 0);
+    const LH = fs * .3 + ss * .85, lh = sub ? LH : 0, cw = Math.min(2048, Math.ceil(tw + pad * 2)), ch = Math.ceil(fs + lh + pad * 2);
+    // 관 모양(마스크)과 심지
+    const mk = () => { const c = document.createElement("canvas"); c.width = cw; c.height = ch; return [c, c.getContext("2d")]; };
+    const [tm, tx] = mk(), [cm, cx] = mk(), by = pad + fs * .9;
+    const place = (p, X, Y) => { const r = Math.max(2.2, p.f * .05); stamp(tx, p.sk.c, X - p.sk.lead, Y - p.sk.base, r); stamp(cx, p.sk.c, X - p.sk.lead, Y - p.sk.base, r * .38); };
+    let X = (cw - l1) / 2; place(parts[0], X, by); place(parts[1], X + ink(parts[0]) + gap, by);
+    if (sub) place(sub, (cw - ink(sub)) / 2, by + lh);
+    const tint = (c, col) => { const [o, ox] = mk(); ox.drawImage(c, 0, 0); ox.globalCompositeOperation = "source-in"; ox.fillStyle = col; ox.fillRect(0, 0, cw, ch); return o; };
+    const tube = tint(tm, g.neon), core = tint(cm, "rgba(255,255,255,.9)");
+    const [out, x] = mk();
+    // 벽에 비친 빛
+    const rg = x.createRadialGradient(cw / 2, ch / 2, 0, cw / 2, ch / 2, cw / 2); rg.addColorStop(0, g.neon); rg.addColorStop(1, "rgba(0,0,0,0)");
+    x.save(); x.globalAlpha = .22; x.translate(cw / 2, ch / 2); x.scale(1, ch / cw); x.translate(-cw / 2, -ch / 2); x.fillStyle = rg; x.fillRect(0, 0, cw, cw); x.restore();
+    x.shadowColor = g.neon; for (const [b, a] of [[fs * .8, .55], [fs * .32, .8], [fs * .1, 1]]) { x.shadowBlur = b; x.globalAlpha = a; x.drawImage(tube, 0, 0); }
+    x.shadowBlur = fs * .04; x.shadowColor = "#fff"; x.globalAlpha = 1; x.drawImage(core, 0, 0); x.shadowBlur = 0;
+    // 가장자리를 부드럽게 0으로 (잘린 네모 테두리 방지)
+    x.globalCompositeOperation = "destination-in"; const e = pad * .85;
+    const fx = x.createLinearGradient(0, 0, cw, 0); fx.addColorStop(0, "rgba(0,0,0,0)"); fx.addColorStop(e / cw, "#000"); fx.addColorStop(1 - e / cw, "#000"); fx.addColorStop(1, "rgba(0,0,0,0)"); x.fillStyle = fx; x.fillRect(0, 0, cw, ch);
+    const fy = x.createLinearGradient(0, 0, 0, ch); fy.addColorStop(0, "rgba(0,0,0,0)"); fy.addColorStop(Math.min(.45, e / ch), "#000"); fy.addColorStop(Math.max(.55, 1 - e / ch), "#000"); fy.addColorStop(1, "rgba(0,0,0,0)"); x.fillStyle = fy; x.fillRect(0, 0, cw, ch);
+    x.globalCompositeOperation = "source-over";
+    // 붙일 판: 글씨 아래 끝이 술장 위 10cm 근처
+    // 모든 간판의 큰 글씨 높이를 같게: 작은 줄이 들어갈 자리를 늘 비워 두고 그 위에 큰 글씨를 놓는다
+    const yt = g.y + (LH + ss * .3) / SK, w = cw / SK, h = ch / SK, y0 = yt - (ch - by) / SK;
+    const old = S.signs.find(o => o.key === cab.key); if (old) { S.root.remove(old.mesh); old.mesh.geometry.dispose(); old.mat.map.dispose(); old.mat.dispose(); S.signs.splice(S.signs.indexOf(old), 1); }
+    const t = texFrom(out, false); t.flipY = true; t.needsUpdate = true;
+    const mat = new T.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, blending: T.AdditiveBlending }), mesh = new T.Mesh(new T.PlaneGeometry(w, h), mat); mat.userData.own = true;
+    mesh.position.set(g.cx, y0 + h / 2, g.z); mesh.renderOrder = 3; S.root.add(mesh);
+    S.signs.push({ mesh, mat, key: cab.key }); kick(); }
   const fontsReady = () => document.fonts && document.fonts.load ? Promise.race([Promise.all(["700"].map(wt => document.fonts.load(`${wt} 64px "Pretendard Variable"`, "위스키병진보드카"))).catch(() => {}), new Promise(r => setTimeout(r, 1800))]) : Promise.resolve();
   let GEN = 0;
   async function build(desc, texRoot) {
@@ -378,7 +425,8 @@ const H3 = (() => {
       if (c.ledMat) c.ledMat.color.setRGB(1, .86, .66).multiplyScalar(.05 + l * .5);
       if (c.ra) c.ra.intensity = DBG.ra * l * (c.kor ? .7 : 1); if (c.sp) c.sp.intensity = DBG.sp * (5 + 12 * l);
       for (const d of c.doors) if (d.g) d.g.rotation.y = d.sign < 0 ? -d.ang : d.ang; }
-    for (const o of S.signs) { const l = S.led[o.key] || 0; o.face.emissiveIntensity = .12 + .55 * l; o.halo.opacity = .18 + .5 * l; }
+    // 네온: 예전처럼 더하기 합성, 고른 술장일수록 밝게(톤 보정 노출만큼 보정)
+    for (const o of S.signs) { const l = S.led[o.key] || 0; o.mat.color.setScalar((1 + .55 * l) * 1.25); }
     for (const id in S.bottles) { const b = S.bottles[id], hid = S.hide.has(id); if (!b.mesh) continue; const l = S.led[b.cab] || 0;
       b.mesh.visible = !hid; b.mesh.position.set(b.pos[0], b.pos[1], b.pos[2] + b.lift * .1); b.mesh.material.uniforms.lit.value = Math.min(1, l + b.lift * .3);
       const fl = 1 - b.lift; b.blob.visible = !hid && fl > .05; b.blob.position.set(b.pos[0], b.tgt[1] + .0012, b.tgt[2]); b.blob.scale.setScalar(b.rad * 3.1); b.blob.material.opacity = .62 * fl * Math.max(.35, l); }
