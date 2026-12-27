@@ -27,7 +27,7 @@ const B3 = (() => {
     setOpen: call("setOpen"), setSpin: call("setSpin"), nudge: call("nudge"), home: call("home"), kick: call("kick"), resize: call("resize"),
     setView(v, ms) { view = v; if (api) api.setView(v, ms); },
     ttView: m => (api ? api.ttView(m) : null), setCover: call("setCover"),
-    pick: (x, y) => (api ? api.pick(x, y) : null), project: p => (api ? api.project(p) : null), stoolTags: () => (api ? api.stoolTags() : []), hostAt: () => (api && api.hostAt ? api.hostAt() : null),
+    pick: (x, y) => (api ? api.pick(x, y) : null), project: p => (api ? api.project(p) : null), stoolTags: () => (api ? api.stoolTags() : []), _dbg: () => (api && api._dbg ? api._dbg() : null), hostAt: () => (api && api.hostAt ? api.hostAt() : null),
     set shift(v) { shift = v; if (api) api.shift = v; }, get ok() { return !!okGL; }, get ready() { return !!(api && api.ready); },
     set onFrame(f) { onFrame = f; if (api) api.onFrame = f; }, get size() { return api ? api.size : [1, 1]; } };
 })();
