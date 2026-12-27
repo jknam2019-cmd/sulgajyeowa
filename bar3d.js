@@ -11,8 +11,8 @@ const B3 = (() => {
     if (okGL === null) { try { const t = document.createElement("canvas"), g = t.getContext("webgl2"); okGL = !!g; const lx = g && g.getExtension("WEBGL_lose_context"); if (lx) lx.loseContext(); } catch { okGL = false; } }
     return okGL; }
   const label = t => { const el = cv && cv.parentElement && cv.parentElement.querySelector(".b3load"); if (el) el.textContent = t; };
-  function load(root) { if (window.B3Engine) return Promise.resolve();
-    if (!loading) loading = new Promise((res, rej) => { const s = document.createElement("script"); s.src = (root || "") + "bar3d-engine.js" + (window.HB_V ? "?v=" + window.HB_V : ""); s.async = true; s.onload = res; s.onerror = () => { loading = null; rej(new Error("bar3d-engine.js")); }; document.head.appendChild(s); });
+  function load(root) { if (window.B3Engine) return Promise.resolve(); if (window.__b3load) return window.__b3load;
+    if (!loading) window.__b3load = loading = new Promise((res, rej) => { const s = document.createElement("script"); s.src = (root || "") + "bar3d-engine.js" + (window.HB_V ? "?v=" + window.HB_V : ""); s.async = true; s.onload = res; s.onerror = () => { loading = null; rej(new Error("bar3d-engine.js")); }; document.head.appendChild(s); });
     return loading; }
   async function build(root) {
     if (!cv) return false;

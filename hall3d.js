@@ -1,8 +1,9 @@
-// ───────── 술장 3D 엔진 (WebGL2, 외부 라이브러리 없음) ─────────
+// ───────── 술장 3D 엔진 (three.js · Poly Haven 실사 재질 · 그림자 · 접촉 그림자) ─────────
+// 배치·카메라·병 옮기기 계산은 예전 그대로이고, 그리는 부분만 바(마셔 봅시다)와 같은 three.js 묶음(bar3d-engine.js)으로 그린다.
 // 단위는 미터. 바닥 y=0, 술장 앞면 z=0, 안쪽이 -z. 카메라는 +z 쪽에서 바라본다.
 const H3 = (() => {
   "use strict";
-  let gl, cv, prog, U = {}, W = 1, H = 1, dpr = 1, ready = false, dirty = true, raf = 0, onFrame = null;
+  let cv = null, okGL = null, L = null, T = null, R3 = null, W = 1, H = 1, dpr = 1, ready = false, dirty = true, raf = 0, onFrame = null;
   const MOB = () => Math.min(innerWidth, innerHeight) < 700 || matchMedia("(pointer:coarse)").matches;
   // ── 수학 ──
   const V = {
@@ -20,90 +21,6 @@ const H3 = (() => {
     I: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
     xf(m, p) { const x = p[0], y = p[1], z = p[2], w = m[3] * x + m[7] * y + m[11] * z + m[15]; return [(m[0] * x + m[4] * y + m[8] * z + m[12]) / w, (m[1] * x + m[5] * y + m[9] * z + m[13]) / w, w]; },
   };
-  // ── 셰이더: 하나로 모든 재질을 그린다 ──
-  const VS = `#version 300 es
-  in vec3 aP; in vec3 aN; in vec2 aT; in vec4 aC;
-  uniform mat4 uVP, uM; out vec3 vP; out vec3 vN; out vec2 vT; out vec4 vC;
-  void main(){ vec4 w = uM * vec4(aP,1.); vP = w.xyz; vN = mat3(uM) * aN; vT = aT; vC = aC; gl_Position = uVP * w; }`;
-  const FS = `#version 300 es
-  precision highp float;
-  in vec3 vP; in vec3 vN; in vec2 vT; in vec4 vC; out vec4 o;
-  uniform sampler2D uTex; uniform int uUseTex; uniform int uMode; uniform float uOp; uniform vec3 uEye; uniform float uEmit; uniform float uFresnel;
-  uniform float uMetal; uniform float uEnv; uniform float uBump;
-  uniform vec3 uCMin[6]; uniform vec3 uCMax[6]; uniform vec3 uCLed[6]; uniform vec2 uCPitch[6]; uniform int uNC; uniform float uSpotI[6];
-  // 어두운 방의 주변 반사: 천장 스포트 줄, 앞쪽의 은은한 빛판, 왼쪽 세로 빛
-  vec3 env(vec3 r, float g){
-    vec3 c = mix(vec3(.018,.016,.015), vec3(.07,.062,.055), smoothstep(-.3,.5,r.y));
-    vec3 sh = c;
-    sh += vec3(1.,.82,.6) * smoothstep(.86,.97,r.y) * (.65 + .35*sin(r.x*9.)) * 1.3;
-    sh += vec3(.75,.78,.82) * smoothstep(.70,.93, dot(r, normalize(vec3(.25,.32,1.)))) * .55;
-    sh += vec3(.9,.85,.78) * smoothstep(.94,.995, dot(r, normalize(vec3(-.8,.25,.55)))) * .9;
-    vec3 blur = c + vec3(.09,.08,.07) * smoothstep(-.1,.9,r.y) + vec3(.05) * max(r.z,0.);
-    return mix(blur, sh, g*g);
-  }
-  void main(){
-    vec4 tx = uUseTex==1 ? texture(uTex, vT) : vec4(1.);
-    if (uMode==1 && tx.a < .35) discard;
-    if (uMode==4) { o = vec4(0.,0.,0., tx.a * uOp); return; }
-    if (uMode==5) { o = vec4(tx.rgb * uEmit, tx.a * uOp); return; }
-    // 병: 사진 색을 그대로 살린다(조명·톤 보정을 거치지 않음). 둥근 옆면만 살짝 어둡게, 위 LED 반짝임과 유리 반사만 더한다
-    if (uMode==1) { vec3 n1 = normalize(vN); if (!gl_FrontFacing) n1 = -n1; vec3 v1 = normalize(uEye - vP); float nv = max(dot(n1, v1), 0.), lit = clamp(uFresnel, 0., 1.);
-      vec3 c = tx.rgb * mix(.8, 1.03, pow(nv, .6)) * mix(.52, 1., lit);
-      vec3 hh = normalize(normalize(vec3(0., .85, .55)) + v1); c += vec3(1., .96, .9) * pow(max(dot(n1, hh), 0.), 70.) * .35 * lit;
-      c += env(reflect(-v1, n1), 1.) * pow(1. - nv, 4.) * .5;
-      o = vec4(c, 1.); return; }
-    vec3 base = vC.rgb * tx.rgb;
-    vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
-    // 무늬 밝기를 높이로 써서 결·홈의 요철을 살린다
-    if (uBump > 0. && uUseTex==1) { float h = dot(tx.rgb, vec3(.3,.59,.11));
-      vec3 dpx = dFdx(vP), dpy = dFdy(vP); float hx = dFdx(h), hy = dFdy(h);
-      vec3 r1 = cross(dpy, n), r2 = cross(n, dpx); float det = dot(dpx, r1);
-      vec3 gr = sign(det) * (hx * r1 + hy * r2); n = normalize(abs(det) * n - uBump * gr); }
-    vec3 v = normalize(uEye - vP);
-    float gl0 = vC.a, shin = mix(6., 120., gl0);
-    vec3 dl = mix(vec3(.035,.035,.04), vec3(.11,.10,.095), n.y*.5+.5);
-    vec3 kd = normalize(vec3(-.35,.55,.75)); dl += .16 * max(dot(n,kd),0.);
-    float spec = 0.;
-    for (int i=0;i<6;i++){ if(i>=uNC) break;
-      vec3 a = uCMin[i], b = uCMax[i];
-      vec3 sp = vec3((a.x+b.x)*.5, b.y+1.1, 1.0);
-      vec3 l = sp - vP; float d = length(l); l /= d;
-      vec3 sd = normalize(vec3((a.x+b.x)*.5, b.y*.45, -.25) - sp);
-      float cone = smoothstep(.80,.93, dot(-l, sd));
-      float att = uSpotI[i] * cone * 2.2 / (1. + .18*d*d);
-      dl += vec3(1.,.86,.68) * att * max(dot(n,l),0.);
-      spec += att * pow(max(dot(n, normalize(l+v)),0.), shin) * .35;
-      if (vP.x>a.x-.01 && vP.x<b.x+.01 && vP.y>a.y && vP.y<b.y && vP.z>a.z-.02 && vP.z<b.z+.06){
-        float rel = (vP.y - uCPitch[i].x) / uCPitch[i].y; float fy = (1.-fract(rel)) * uCPitch[i].y;
-        if (rel < 0. || rel > uCLed[i].y) fy = 1.;
-        vec3 lp = vec3(vP.x, vP.y + fy - .015, b.z - .05);
-        vec3 ll = normalize(lp - vP);
-        float fall = exp(-fy*4.2)*1.25 + .18;
-        float dz = clamp((vP.z - a.z)/(b.z-a.z), 0., 1.);
-        float I = uCLed[i].x * fall * (.55 + .45*dz);
-        dl += vec3(1.,.82,.6) * I * (.45 + .75*max(dot(n,ll),0.));
-        spec += uCLed[i].x * fall * pow(max(dot(n, normalize(ll+v)),0.), shin) * .6;
-      }
-    }
-    float ao = 1.;
-    if (n.y > .9 && vP.y < .02) { for (int i=0;i<6;i++){ if(i>=uNC) break; vec3 a=uCMin[i], b=uCMax[i];
-      float dx = max(max(a.x - vP.x - .03, vP.x - b.x - .03), 0.), dz = max(max(a.z - vP.z, vP.z - b.z - .04), 0.);
-      ao = min(ao, mix(.22, 1., smoothstep(0., .6, length(vec2(dx, dz))))); } }
-    float ndv = max(dot(n,v),0.);
-    vec3 F0 = mix(vec3(.04), base, uMetal);
-    vec3 F = F0 + (1.-F0) * pow(1.-ndv, 5.) * gl0;
-    vec3 col = base * dl * (1. - uMetal*.85);
-    col += mix(vec3(1.,.97,.92), base*1.4, uMetal) * spec;
-    col += env(reflect(-v, n), gl0) * F * uEnv;
-    col *= ao;
-    col += base * uEmit;
-    float al = tx.a * uOp;
-    if (uMode==2) { float fr = pow(1. - ndv, 3.); al = clamp(uOp + fr*uFresnel, 0., 1.); col += env(reflect(-v,n), 1.) * (.06 + fr*uFresnel*.9) + vec3(.9,.92,1.)*fr*uFresnel*.2 + spec*.6; }
-    col = col / (col + vec3(.62)) * 1.55;
-    col = pow(col, vec3(1./1.15));
-    o = vec4(col, uMode==2 ? al : (uMode==3 ? al : 1.));
-  }`;
-  function sh(t, s) { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; }
   // ── 지오메트리 버퍼 ──
   class Geo {
     constructor() { this.p = []; this.n = []; this.t = []; this.c = []; this.i = []; }
@@ -159,19 +76,15 @@ const H3 = (() => {
         for (let k = 0; k <= seg; k++) { const a = (k / seg) * Math.PI * 2, d = V.add(V.mul(u, Math.cos(a)), V.mul(w, Math.sin(a)));
           this.v(V.add(path[i], V.mul(d, r)), d, [k / seg, i / (n - 1)], col); } }
       for (let i = 0; i < n - 1; i++) for (let k = 0; k < seg; k++) { const a = s + i * (seg + 1) + k, b = a + seg + 1; this.i.push(a, b, a + 1, a + 1, b, b + 1); } }
-    upload() { if (!this.i.length) return null; const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
-      const put = (arr, loc, size) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0); return b; };
-      const bufs = [put(this.p, 0, 3), put(this.n, 1, 3), put(this.t, 2, 2), put(this.c, 3, 4)];
-      const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(this.i), gl.STATIC_DRAW);
-      gl.bindVertexArray(null); return { vao, n: this.i.length, bufs: [...bufs, ib] }; }
+    upload() { if (!this.i.length) return null; const g = new T.BufferGeometry(), n = this.p.length / 3, col = new Float32Array(n * 3);
+      for (let k = 0; k < n; k++) { col[k * 3] = this.c[k * 4]; col[k * 3 + 1] = this.c[k * 4 + 1]; col[k * 3 + 2] = this.c[k * 4 + 2]; }
+      g.setAttribute("position", new T.Float32BufferAttribute(this.p, 3)); g.setAttribute("normal", new T.Float32BufferAttribute(this.n, 3));
+      g.setAttribute("uv", new T.Float32BufferAttribute(this.t, 2)); g.setAttribute("color", new T.BufferAttribute(col, 3)); g.setIndex(this.i); return g; }
   }
   // ── 텍스처 ──
   const TX = {};
-  function texFrom(src, rep) { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    const w = rep ? gl.REPEAT : gl.CLAMP_TO_EDGE; gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, w); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, w);
-    const ext = gl.getExtension("EXT_texture_filter_anisotropic"); if (ext) gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, MOB() ? 4 : 8); return t; }
+  function texFrom(src, rep, lin) { const t = new T.Texture(src); t.needsUpdate = true; if (!lin) t.colorSpace = T.SRGBColorSpace;
+    t.wrapS = t.wrapT = rep ? T.RepeatWrapping : T.ClampToEdgeWrapping; t.anisotropy = MOB() ? 4 : 8; t.flipY = false; return t; }
   const loadImg = src => new Promise(res => { const im = new Image(); im.decoding = "async"; im.crossOrigin = "anonymous"; im.onload = () => {
     if (im.naturalWidth && im.naturalHeight && !/^data:image\/svg/.test(src)) return res(im);
     const c = document.createElement("canvas"); c.width = 208; c.height = 430; try { c.getContext("2d").drawImage(im, 0, 0, 208, 430); } catch {} c.naturalWidth = 208; c.naturalHeight = 430; res(c); };
@@ -195,7 +108,6 @@ const H3 = (() => {
       const b = 18; x.fillStyle = "#6e1c10"; x.fillRect(0, 0, w, b); x.fillRect(0, h - b, w, b); x.fillRect(0, 0, b, h); x.fillRect(w - b, 0, b, h);
       x.fillStyle = "#5a160b"; for (let X = b; X < w - b; X += 46) x.fillRect(X, 0, 6, h); for (let Y = b; Y < h - b; Y += 46) x.fillRect(0, Y, w, 6);
     });
-    TX.beam = canvasTex(64, 8, (x, w, h) => { const g = x.createLinearGradient(0, 0, w, 0); g.addColorStop(0, "rgba(255,200,150,0)"); g.addColorStop(.5, "rgba(255,214,170,1)"); g.addColorStop(1, "rgba(255,200,150,0)"); x.fillStyle = g; x.fillRect(0, 0, w, h); });
     TX.blob = canvasTex(64, 64, (x, w, h) => { const g = x.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(.45, "rgba(0,0,0,.55)"); g.addColorStop(1, "rgba(0,0,0,0)"); x.fillStyle = g; x.fillRect(0, 0, w, h); });
   }
   // ── 재질 ──
@@ -212,77 +124,33 @@ const H3 = (() => {
   const rnd = () => Math.random() * 4;
   // 선반 칸 안에서 k번째 병의 가운데 x
   function slotX(cab, bi, k, n) { const [a, b] = cab.inner[bi] || cab.inner[0], slots = Math.max(cab.per, n, 1), sw = (b - a - .06) / slots; return a + .03 + (slots - n) * sw / 2 + sw * (k + .5); }
-  // ── 네온 간판 ──
-  // 글꼴에 기대지 않는다: 굵은 글씨를 그린 뒤 가운데 뼈대만 남기고(세선화), 그 뼈대를 따라 일정한 굵기의 유리관을 구부려 그린다
+  // ── 간판: 놋쇠 옆면 + 아이보리 글자면 + 뒤 벽에 번지는 후광(바 간판과 같은 결) ──
   const SF = `"Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", "Noto Sans CJK KR", "Noto Sans CJK JP", sans-serif`;
-  const SK = 640, SFS = .17 * SK; // 1m = 640px, 글자 높이 17cm
-  // Zhang-Suen 세선화: 1px 굵기 가운데 선
-  function thin(m, w, h) { const P = (x, y) => m[y * w + x]; let ch = true; const del = [];
-    while (ch) { ch = false;
-      for (let it = 0; it < 2; it++) { del.length = 0;
-        for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { if (!m[y * w + x]) continue;
-          const p2 = P(x, y - 1), p3 = P(x + 1, y - 1), p4 = P(x + 1, y), p5 = P(x + 1, y + 1), p6 = P(x, y + 1), p7 = P(x - 1, y + 1), p8 = P(x - 1, y), p9 = P(x - 1, y - 1);
-          const B = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9; if (B < 2 || B > 6) continue;
-          const A = (!p2 && p3) + (!p3 && p4) + (!p4 && p5) + (!p5 && p6) + (!p6 && p7) + (!p7 && p8) + (!p8 && p9) + (!p9 && p2); if (A !== 1) continue;
-          if (it === 0 ? (p2 * p4 * p6 || p4 * p6 * p8) : (p2 * p4 * p8 || p2 * p6 * p8)) continue; del.push(y * w + x); }
-        if (del.length) { ch = true; for (const i of del) m[i] = 0; } } }
-    return m; }
-  // 글씨 한 조각 → 유리관 뼈대 캔버스(흰색 1px 선)
-  function skeleton(text, fs) { const c = document.createElement("canvas"), x = c.getContext("2d", { willReadFrequently: true }); x.font = `700 ${fs}px ${SF}`;
-    const w = Math.ceil(x.measureText(text).width + fs * .4), h = Math.ceil(fs * 1.5); c.width = w; c.height = h;
-    x.font = `700 ${fs}px ${SF}`; x.textBaseline = "alphabetic"; x.fillStyle = "#fff"; x.fillText(text, fs * .2, fs * 1.12);
-    const d = x.getImageData(0, 0, w, h), m = new Uint8Array(w * h); for (let i = 0; i < m.length; i++) m[i] = d.data[i * 4 + 3] > 110 ? 1 : 0;
-    const orig = m.slice(); thin(m, w, h);
-    // 가운데점(·)처럼 작은 덩어리는 세선화로 사라질 수 있어 가운데 한 점을 되살린다
-    const seen = new Uint8Array(w * h), q = [];
-    for (let i0 = 0; i0 < m.length; i0++) { if (!orig[i0] || seen[i0]) continue; let sx = 0, sy = 0, n = 0, keep = false; q.length = 0; q.push(i0); seen[i0] = 1;
-      while (q.length) { const i = q.pop(), px = i % w, py = (i - px) / w; sx += px; sy += py; n++; if (m[i]) keep = true;
-        for (const j of [i - 1, i + 1, i - w, i + w]) if (j >= 0 && j < m.length && orig[j] && !seen[j]) { seen[j] = 1; q.push(j); } }
-      if (!keep) m[Math.round(sy / n) * w + Math.round(sx / n)] = 1; }
-    for (let i = 0; i < m.length; i++) { const v = m[i] ? 255 : 0; d.data[i * 4] = d.data[i * 4 + 1] = d.data[i * 4 + 2] = 255; d.data[i * 4 + 3] = v; }
-    x.clearRect(0, 0, w, h); x.putImageData(d, 0, 0); return { c, w, h, base: fs * 1.12, lead: fs * .2 }; }
-  // 뼈대를 둥근 붓으로 굵히기(관 두께)
-  function stamp(dst, src, X, Y, r) { const n = Math.max(8, Math.round(r * 3)); dst.drawImage(src, X, Y);
-    for (let rr = r; rr > 0; rr -= Math.max(1, r / 3)) for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2; dst.drawImage(src, X + Math.cos(a) * rr, Y + Math.sin(a) * rr); } }
-  function makeSign(cab) { const g = cab.sign; if (!g) return;
-    const fs = SFS, cs = fs * .46, ss = fs * .4, gap = fs * .3, pad = Math.round(fs * 1.6);
-    const parts = [{ t: g.name, f: fs }, { t: g.n + "병", f: cs }], sub = g.sub ? { t: g.sub, f: ss } : null;
-    [...parts, ...(sub ? [sub] : [])].forEach(p => p.sk = skeleton(p.t, p.f));
-    const ink = p => p.sk.w - p.f * .4, l1 = ink(parts[0]) + gap + ink(parts[1]), tw = Math.max(l1, sub ? ink(sub) : 0);
-    const LH = fs * .3 + ss * .85, lh = sub ? LH : 0, cw = Math.min(2048, Math.ceil(tw + pad * 2)), ch = Math.ceil(fs + lh + pad * 2);
-    // 관 모양(마스크)과 심지
-    const mk = () => { const c = document.createElement("canvas"); c.width = cw; c.height = ch; return [c, c.getContext("2d")]; };
-    const [tm, tx] = mk(), [cm, cx] = mk(), by = pad + fs * .9;
-    const place = (p, X, Y) => { const r = Math.max(2.2, p.f * .05); stamp(tx, p.sk.c, X - p.sk.lead, Y - p.sk.base, r); stamp(cx, p.sk.c, X - p.sk.lead, Y - p.sk.base, r * .38); };
-    let X = (cw - l1) / 2; place(parts[0], X, by); place(parts[1], X + ink(parts[0]) + gap, by);
-    if (sub) place(sub, (cw - ink(sub)) / 2, by + lh);
-    const tint = (c, col) => { const [o, ox] = mk(); ox.drawImage(c, 0, 0); ox.globalCompositeOperation = "source-in"; ox.fillStyle = col; ox.fillRect(0, 0, cw, ch); return o; };
-    const tube = tint(tm, g.neon), core = tint(cm, "rgba(255,255,255,.9)");
-    const [out, x] = mk();
-    // 벽에 비친 빛
-    const rg = x.createRadialGradient(cw / 2, ch / 2, 0, cw / 2, ch / 2, cw / 2); rg.addColorStop(0, g.neon); rg.addColorStop(1, "rgba(0,0,0,0)");
-    x.save(); x.globalAlpha = .22; x.translate(cw / 2, ch / 2); x.scale(1, ch / cw); x.translate(-cw / 2, -ch / 2); x.fillStyle = rg; x.fillRect(0, 0, cw, cw); x.restore();
-    x.shadowColor = g.neon; for (const [b, a] of [[fs * .8, .55], [fs * .32, .8], [fs * .1, 1]]) { x.shadowBlur = b; x.globalAlpha = a; x.drawImage(tube, 0, 0); }
-    x.shadowBlur = fs * .04; x.shadowColor = "#fff"; x.globalAlpha = 1; x.drawImage(core, 0, 0); x.shadowBlur = 0;
-    // 가장자리를 부드럽게 0으로 (잘린 네모 테두리 방지)
-    x.globalCompositeOperation = "destination-in"; const e = pad * .85;
-    const fx = x.createLinearGradient(0, 0, cw, 0); fx.addColorStop(0, "rgba(0,0,0,0)"); fx.addColorStop(e / cw, "#000"); fx.addColorStop(1 - e / cw, "#000"); fx.addColorStop(1, "rgba(0,0,0,0)"); x.fillStyle = fx; x.fillRect(0, 0, cw, ch);
-    const fy = x.createLinearGradient(0, 0, 0, ch); fy.addColorStop(0, "rgba(0,0,0,0)"); fy.addColorStop(Math.min(.45, e / ch), "#000"); fy.addColorStop(Math.max(.55, 1 - e / ch), "#000"); fy.addColorStop(1, "rgba(0,0,0,0)"); x.fillStyle = fy; x.fillRect(0, 0, cw, ch);
-    x.globalCompositeOperation = "source-over";
-    // 붙일 판: 글씨 아래 끝이 술장 위 10cm 근처
-    // 모든 간판의 큰 글씨 높이를 같게: 작은 줄이 들어갈 자리를 늘 비워 두고 그 위에 큰 글씨를 놓는다
-    const yt = g.y + (LH + ss * .3) / SK, w = cw / SK, h = ch / SK, y0 = yt - (ch - by) / SK, geo = new Geo();
-    geo.quad([g.cx - w / 2, y0, g.z], [g.cx + w / 2, y0, g.z], [g.cx + w / 2, y0 + h, g.z], [g.cx - w / 2, y0 + h, g.z], [0, 0, 1], C(1, 1, 1, 0));
-    const old = S.signs.find(o => o.key === cab.key); if (old) { old.geo && (old.geo.bufs.forEach(b => gl.deleteBuffer(b)), gl.deleteVertexArray(old.geo.vao)); gl.deleteTexture(old.tex); S.signs.splice(S.signs.indexOf(old), 1); }
-    S.signs.push({ geo: geo.upload(), tex: texFrom(out, false), key: cab.key }); kick(); }
+  function makeSign(cab) { const g = cab.sign; if (!g || !S || !S.root) return;
+    const old = S.signs.find(o => o.key === cab.key); if (old) { S.root.remove(old.grp); old.grp.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.map && o.material.map.dispose(); o.material.dispose(); } }); S.signs.splice(S.signs.indexOf(old), 1); }
+    const FS = 220, SK2 = FS / .15, font = `800 ${FS}px ${SF}`, small = `700 ${FS * .42}px ${SF}`, sub = `600 ${FS * .36}px ${SF}`, pad = 160;
+    const mx = document.createElement("canvas").getContext("2d"); mx.font = font; const w1 = mx.measureText(g.name).width; mx.font = small; const w2 = mx.measureText(g.n + "병").width; mx.font = sub; const w3 = g.sub ? mx.measureText(g.sub).width : 0;
+    const cw = Math.ceil(Math.max(w1 + FS * .25 + w2, w3) + pad * 2), ch = Math.ceil(FS * 1.1 + (g.sub ? FS * .55 : 0) + pad * 2), by = pad + FS * .85;
+    const draw = (fill, blur) => { const c = document.createElement("canvas"); c.width = cw; c.height = ch; const x = c.getContext("2d"); x.fillStyle = fill; x.textBaseline = "alphabetic";
+      const once = () => { let X = (cw - (w1 + FS * .25 + w2)) / 2; x.font = font; x.fillText(g.name, X, by); x.font = small; x.fillText(g.n + "병", X + w1 + FS * .25, by); if (g.sub) { x.font = sub; x.fillText(g.sub, (cw - w3) / 2, by + FS * .5); } };
+      if (blur) { x.filter = `blur(${blur}px)`; once(); x.filter = `blur(${blur * .4}px)`; once(); } else once(); const t = texFrom(c, false); t.flipY = true; t.needsUpdate = true; return t; };
+    const grp = new T.Group(), w = cw / SK2, h = ch / SK2, yt = g.y + (g.sub ? .02 : 0), y0 = yt - (ch - by) / SK2, cx = g.cx, cy = y0 + h / 2, z = g.z;
+    const face = new T.MeshStandardMaterial({ map: draw("#ffffff"), transparent: true, depthWrite: false, color: 0xf3e7d2, roughness: .5, emissive: new T.Color(1, .9, .74), emissiveIntensity: .2 }); face.emissiveMap = face.map;
+    const side = new T.MeshStandardMaterial({ map: face.map, transparent: true, depthWrite: false, color: 0x6b4c26, roughness: .4, metalness: .85 });
+    for (let i = 0; i < 4; i++) { const m = new T.Mesh(new T.PlaneGeometry(w, h), side); m.position.set(cx, cy, z + .004 + i * .005); m.renderOrder = 2; grp.add(m); }
+    const f = new T.Mesh(new T.PlaneGeometry(w, h), face); f.position.set(cx, cy, z + .026); f.renderOrder = 3; grp.add(f);
+    const halo = new T.MeshBasicMaterial({ map: draw(g.neon || "#ffd08a", 40), transparent: true, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false, opacity: .5 });
+    const hm = new T.Mesh(new T.PlaneGeometry(w * 1.08, h * 1.12), halo); hm.position.set(cx, cy, z + .002); hm.renderOrder = 1; grp.add(hm);
+    S.root.add(grp); S.signs.push({ grp, face, halo, key: cab.key }); kick(); }
   const fontsReady = () => document.fonts && document.fonts.load ? Promise.race([Promise.all(["700"].map(wt => document.fonts.load(`${wt} 64px "Pretendard Variable"`, "위스키병진보드카"))).catch(() => {}), new Promise(r => setTimeout(r, 1800))]) : Promise.resolve();
   let GEN = 0;
   async function build(desc, texRoot) {
-    if (!gl) return; const mob = MOB(), gen = ++GEN;
+    if (!cv) return; const mob = MOB(), gen = ++GEN;
+    try { await lib(texRoot); } catch (e) { console.error(e); return false; } if (gen !== GEN) return false; setup(texRoot || "");
     // 새로 짓기 시작하면 이전 짓기는 그 자리에서 멈춘다(늦게 끝난 이전 병이 새 장면에 섞이지 않게)
-    if (!TX.walnut) { await Promise.all([loadTex(texRoot), fontsReady()]); if (gen !== GEN) return false; }
+    if (!TX.walnut) { await Promise.all([loadTex(texRoot), fontsReady(), phTex(texRoot)]); if (gen !== GEN) return false; }
     if (S) dispose();
-    S = { opaque: [], glass: [], add: [], leds: [], signs: [], cabs: {}, keys: [], bottles: {}, hide: new Set(), led: {}, ledT: {}, drag: null };
+    S = { opaque: [], glass: [], add: [], leds: [], signs: [], cabs: {}, keys: [], bottles: {}, hide: new Set(), led: {}, ledT: {}, drag: null, root: new T.Group(), lights: {} }; R3.scene.add(S.root);
     const R = desc.R, BH = CFG.BH, D = CFG.D, pitch = .44, base = .12, topH = .12;
     const Hm = base + R * pitch + topH;
     let X = 0;
@@ -392,9 +260,9 @@ const H3 = (() => {
     S.opaque.push({ geo: wallG.upload(), tex: TX.plaster, mat: MAT.wall }, { geo: floorG.upload(), tex: TX.floor, mat: MAT.floor }, { geo: room.upload(), mat: MAT.black });
     const bm = new Geo(); for (let i = 0; i < Math.ceil((S.x1 - S.x0) / 3.2) + 1; i++) { const bx = S.x0 + i * 3.2 + .6, h0 = .0, h1 = 5, sl = 2.6, ww = .55;
       bm.quad([bx, h1, wz + .03], [bx + ww, h1, wz + .03], [bx + ww + sl, h0, wz + .03], [bx + sl, h0, wz + .03], [0, 0, 1], C(.11, .08, .06, 0), [[0, .5], [1, .5], [1, .5], [0, .5]]); }
-    S.add.push({ geo: bm.upload(), tex: TX.beam });
     const blob = new Geo(); blob.quad([-.5, 0, .5], [.5, 0, .5], [.5, 0, -.5], [-.5, 0, -.5], [0, 1, 0], C(1, 1, 1, 0)); S.blob = blob.upload();
     // 병: 사진의 실루엣으로 회전체를 만든다. 원점(바닥 가운데) 기준으로 만들어 두고 위치는 행렬로 옮긴다
+    assemble(mob);
     const seg = mob ? 14 : 22;
     await Promise.all(S.keys.flatMap(k => S.cabs[k].items.map(async it => {
       const im = await loadImg(await it.src); if (!im || !S || gen !== GEN) return;
@@ -405,8 +273,8 @@ const H3 = (() => {
       g.lathe(0, 0, rows, seg, C(1, 1, 1, .8), (x, y) => [prof.cx + x / wpx, 1 - y / h]);
       const geo = g.upload(); if (!geo) return;
       const rad = prof.rmax * wpx;
-      S.bottles[it.id] = { geo, tex: texFrom(im, false), ext: [-rad, 0, -rad, rad, h * prof.top, rad], rad, cab: k, ri: it.ri, bi: it.bi, pos: it.home.slice(), tgt: it.home.slice(), lift: 0 };
-      dirty = true; kick(); })));
+      S.bottles[it.id] = { geo, tex: texFrom(im, false), id: it.id, ext: [-rad, 0, -rad, rad, h * prof.top, rad], rad, cab: k, ri: it.ri, bi: it.bi, pos: it.home.slice(), tgt: it.home.slice(), lift: 0 };
+      addBottle(S.bottles[it.id]); dirty = true; kick(); })));
     if (gen !== GEN) return false;
     dirty = true; ready = true; kick(); return true;
   }
@@ -416,21 +284,74 @@ const H3 = (() => {
     for (let y = 0; y < h; y += 2) { let r = 0; for (let X = 0; X < w; X++) if (d[(y * w + X) * 4 + 3] > 90) r = Math.max(r, Math.abs((X + .5) / w - cx)); rows.push([y / (h - 1), r]); rmax = Math.max(rmax, r); }
     rows.push([1, rows[rows.length - 1][1]]);
     return { rows: rows.filter(([v, r], i) => r > 0 || (rows[i + 1] && rows[i + 1][1] > 0)), cx, rmax, top: 1 - T / h }; }
-  function dispose() { if (!S) return; const del = g => g && (g.bufs.forEach(b => gl.deleteBuffer(b)), gl.deleteVertexArray(g.vao));
-    [...S.opaque, ...S.glass, ...S.add, ...S.leds].forEach(o => del(o.geo)); S.signs.forEach(o => { del(o.geo); gl.deleteTexture(o.tex); }); Object.values(S.bottles).forEach(b => { del(b.geo); gl.deleteTexture(b.tex); }); del(S.blob);
-    S.keys.forEach(k => S.cabs[k].doors.forEach(d => { del(d.frame); del(d.glass); del(d.hw); del(d.rim); })); S = null; }
-  // ── 그리기 ──
-  function draw(o, m, tex, mode, op, emit, fres, mat) {
-    if (!o) return; gl.uniformMatrix4fv(U.uM, false, m || M.I);
-    if (tex) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(U.uUseTex, 1); } else gl.uniform1i(U.uUseTex, 0);
-    gl.uniform1i(U.uMode, mode || 0); gl.uniform1f(U.uOp, op == null ? 1 : op); gl.uniform1f(U.uEmit, emit || 0); gl.uniform1f(U.uFresnel, fres || 0);
-    const t = mat || {}; gl.uniform1f(U.uMetal, t.metal || 0); gl.uniform1f(U.uEnv, t.env == null ? .3 : t.env); gl.uniform1f(U.uBump, tex ? (t.bump || 0) : 0);
-    gl.bindVertexArray(o.vao); gl.drawElements(gl.TRIANGLES, o.n, gl.UNSIGNED_INT, 0); }
-  const matTex = m => (m && m.tex ? TX[m.tex] : null);
-  let VP = M.I, VIEW = M.I, PROJ = M.I;
-  const BMAT = { env: .65 };
+  function dispose() { if (!S) return; R3.scene.remove(S.root);
+    S.root.traverse(o => { if (o.isMesh) { o.geometry.dispose(); const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { if (m.userData.own) { m.map && m.map.dispose(); m.dispose(); } }); } });
+    Object.values(S.bottles).forEach(b => b.tex && b.tex.dispose()); S = null; }
+  // ── three.js 장면 ──
+  function lib(root) { if (window.B3Engine) return Promise.resolve(); if (window.__b3load) return window.__b3load;
+    return (window.__b3load = new Promise((res, rej) => { const s = document.createElement("script"); s.src = (root || "") + "bar3d-engine.js" + (window.HB_V ? "?v=" + window.HB_V : ""); s.async = true;
+      s.onload = res; s.onerror = () => { window.__b3load = null; rej(new Error("엔진을 불러오지 못했다")); }; document.head.appendChild(s); })); }
+  function setup(root) { if (R3) return; L = window.B3Engine.lib; T = L.THREE; const mob = MOB();
+    const renderer = new T.WebGLRenderer({ canvas: cv, antialias: false, alpha: false, powerPreference: "high-performance", stencil: false });
+    renderer.outputColorSpace = T.SRGBColorSpace; renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; L.RectAreaLightUniformsLib.init();
+    const scene = new T.Scene(); scene.background = new T.Color(0x0b0a09); const camera = new T.PerspectiveCamera(38, 1, .05, 60);
+    const comp = new L.EffectComposer(renderer, new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: mob ? 2 : 4 })); comp.addPass(new L.RenderPass(scene, camera));
+    let gtao = null; if (!mob) { gtao = new L.GTAOPass(scene, camera, 256, 256); gtao.updateGtaoMaterial({ radius: .25, distanceExponent: 1.4, thickness: 1, scale: 1, samples: 12 }); gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 }); gtao.blendIntensity = .8; comp.addPass(gtao); }
+    const bloom = new L.UnrealBloomPass(new T.Vector2(256, 256), .18, .4, 1.05); comp.addPass(bloom); comp.addPass(new L.OutputPass());
+    scene.add(new T.HemisphereLight(0xffeedd, 0x1a1410, .25));
+    R3 = { renderer, scene, camera, comp, bloom, gtao }; envLoad(root); resize(); }
+  // 반사용 실내 HDRI(바와 같은 lythwood_lounge): 가수·지수 두 장을 실수로 되살린다
+  async function envLoad(root) { const P = root + "img/ph/", get = u => new Promise(r => { const im = new Image(); im.onload = () => { const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(im, 0, 0); r(x.getImageData(0, 0, im.width, im.height)); }; im.onerror = () => r(null); im.src = u; });
+    const [m, e] = await Promise.all([get(P + "env_m.webp"), get(P + "env_e.png")]); if (!m || !e || !R3) return; const n = m.width * m.height, f = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) { const s2 = Math.pow(2, e.data[i * 4] - 128) / 255, y = Math.floor(i / m.width), o = ((m.height - 1 - y) * m.width + i % m.width) * 4; f[o] = m.data[i * 4] * s2; f[o + 1] = m.data[i * 4 + 1] * s2; f[o + 2] = m.data[i * 4 + 2] * s2; f[o + 3] = 1; }
+    const et = new T.DataTexture(f, m.width, m.height, T.RGBAFormat, T.FloatType); et.mapping = T.EquirectangularReflectionMapping; et.magFilter = et.minFilter = T.LinearFilter; et.needsUpdate = true;
+    const pm = new T.PMREMGenerator(R3.renderer); R3.scene.environment = pm.fromEquirectangular(et).texture; R3.scene.environmentIntensity = .1; pm.dispose(); et.dispose(); dirty = true; kick(); }
+  // 재질(실사): 월넛 무늬목·오크 마루·회벽·놋쇠·옻칠 — 꼭짓점 색은 예전처럼 밝기·색 보정으로 곱한다
+  const TL = () => new T.TextureLoader();
+  let PH = null;
+  async function phTex(root) { if (PH) return PH; const P = (root || "") + "img/ph/", ld = (n, srgb) => new Promise(r => TL().load(P + n, t => { t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = MOB() ? 4 : 8; if (srgb) t.colorSpace = T.SRGBColorSpace; r(t); }, undefined, () => r(null)));
+    const names = [["walv_d.webp", 1], ["walv_n.webp"], ["walv_a.webp"], ["parquet_d.webp", 1], ["parquet_n.webp"], ["parquet_a.webp"], ["plaster_n.webp"], ["oakv_d.webp", 1], ["oakv_n.webp"], ["plaster_d.webp", 1]];
+    const t = await Promise.all(names.map(([n, s2]) => ld(n, s2))); PH = { wd: t[0], wn: t[1], wa: t[2], pd: t[3], pn: t[4], pa: t[5], pln: t[6], od: t[7], on: t[8], pld: t[9] }; return PH; }
+  function mats() { if (R3.M) return R3.M; const V2 = (a, b) => new T.Vector2(a, b);
+    const M2 = {
+      wood: new T.MeshPhysicalMaterial({ map: PH.wd, normalMap: PH.wn, roughnessMap: PH.wa, vertexColors: true, color: new T.Color(.62, .5, .42), roughness: 1, clearcoat: .3, clearcoatRoughness: .25, envMapIntensity: .8, normalScale: V2(.5, .5) }),
+      flute: new T.MeshPhysicalMaterial({ map: TX.flutes, bumpMap: TX.flutes, bumpScale: 2, vertexColors: true, color: new T.Color(.75, .62, .52), roughness: .75, clearcoat: .15, envMapIntensity: .5 }),
+      bronze: new T.MeshStandardMaterial({ vertexColors: false, color: 0x3a2a1c, metalness: 1, roughness: .38, roughnessMap: TX.brushed, envMapIntensity: 1.2 }),
+      brass: new T.MeshStandardMaterial({ color: 0xc89a55, metalness: 1, roughness: .3, roughnessMap: TX.brushed, envMapIntensity: 1.4 }),
+      black: new T.MeshStandardMaterial({ color: 0x0c0b0a, roughness: .55, metalness: .3 }),
+      lacq: new T.MeshPhysicalMaterial({ map: TX.lacq, vertexColors: true, color: new T.Color(.85, .8, .8), roughness: .35, clearcoat: 1, clearcoatRoughness: .08, envMapIntensity: .45 }),
+      plain: new T.MeshStandardMaterial({ vertexColors: true, roughness: .7 }),
+      floor: new T.MeshPhysicalMaterial({ map: PH.pd, normalMap: PH.pn, roughnessMap: PH.pa, color: new T.Color(.42, .36, .31), roughness: .8, specularIntensity: .15, envMapIntensity: .35 }),
+      wall: new T.MeshStandardMaterial({ color: 0x4a4440, roughness: .95, normalMap: PH.pln, normalScale: V2(.25, .25), envMapIntensity: .2 }),
+      glass: new T.MeshPhysicalMaterial({ color: 0xffffff, roughness: .03, metalness: 0, transparent: true, opacity: .12, envMapIntensity: 1.6, depthWrite: false, side: T.DoubleSide }),
+      lattice: new T.MeshStandardMaterial({ map: TX.lattice, emissive: new T.Color(1, .82, .6), emissiveMap: TX.lattice, emissiveIntensity: 0, roughness: .9, side: T.DoubleSide }),
+      drawers: new T.MeshPhysicalMaterial({ map: TX.drawers, roughness: .35, clearcoat: 1, clearcoatRoughness: .08 }), lowdoors: new T.MeshPhysicalMaterial({ map: TX.lowdoors, roughness: .35, clearcoat: 1, clearcoatRoughness: .08 }),
+      blob: new T.MeshBasicMaterial({ map: TX.blob, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }) };
+    return (R3.M = M2); }
+  // 방·술장 메시와 빛을 세운다(병은 따로 들어온다)
+  function assemble(mob) { const Mt = mats(), root = S.root, add = (geo, mat, cast = true) => { if (!geo) return null; const m = new T.Mesh(geo, mat); m.castShadow = cast; m.receiveShadow = true; root.add(m); return m; };
+    for (const o of S.opaque) { const mk = o.tex === TX.drawers ? "drawers" : o.tex === TX.lowdoors ? "lowdoors" : o.tex === TX.floor ? "floor" : o.tex === TX.plaster ? "wall" : Object.keys(MAT).find(k => MAT[k] === o.mat) || "plain";
+      add(o.geo, Mt[mk] || Mt.plain, !["floor", "wall"].includes(mk)); }
+    for (const k of S.keys) { const c = S.cabs[k];
+      // 선반 LED: 빛나는 띠 + 술장 안쪽을 비추는 면광원 하나
+      const lm = new T.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }); lm.userData.own = true; const l = S.leds.find(x => x.key === k); if (l && l.geo) add(l.geo, lm, false); c.ledMat = lm;
+      // 앞면 안쪽에 세운 면광원이 뒤를 향해 비춘다: 선반마다의 LED 띠가 병 앞면과 뒤판을 고르게 비추는 효과, 바닥·방으로는 새지 않는다
+      const [a0, y0, z0, a1, y1] = c.led, ra = new T.RectAreaLight(0xffd8b0, 0, a1 - a0 - .02, y1 - y0 - .02); ra.position.set((a0 + a1) / 2, (y0 + y1) / 2, -.03); ra.lookAt((a0 + a1) / 2, (y0 + y1) / 2, -1); root.add(ra); c.ra = ra;
+      // 천장 스포트: 술장 정면 위에서
+      const cx = (c.x0 + c.x1) / 2, sp = new T.SpotLight(0xffd9b0, 0, 0, .36, .8, 2); sp.position.set(cx, c.h + 1.6, 1.1); sp.target.position.set(cx, c.h * .5, -.3);
+      if (!mob) { sp.castShadow = true; sp.shadow.mapSize.set(1024, 1024); sp.shadow.bias = -.0004; sp.shadow.normalBias = .02; sp.shadow.radius = 4; }
+      root.add(sp, sp.target); c.sp = sp;
+      for (const d of c.doors) { const g = new T.Group(); g.position.set(d.hinge[0], 0, 0); root.add(g); d.g = g;
+        const put = (geo, mat) => { if (!geo) return; const m = new T.Mesh(geo, mat); m.castShadow = mat !== Mt.glass; m.receiveShadow = true; g.add(m); };
+        if (d.kor) { put(d.frame, Mt.lattice); put(d.rim, Mt.lacq); put(d.hw, Mt.brass); } else { put(d.frame, Mt.bronze); put(d.hw, Mt.brass); put(d.glass, Mt.glass); } } }
+  }
+  function addBottle(b) { if (!S || !b || b.mesh) return; const m = new T.MeshPhysicalMaterial({ map: b.tex, alphaTest: .35, roughness: .32, clearcoat: .35, clearcoatRoughness: .12, envMapIntensity: .3, emissive: new T.Color(1, .9, .78), emissiveMap: b.tex, emissiveIntensity: .1 });
+    const me = new T.Mesh(b.geo, m); me.castShadow = me.receiveShadow = true; S.root.add(me); b.mesh = me;
+    const bl = new T.Mesh(new T.PlaneGeometry(1, 1), R3.M.blob.clone()); bl.material.opacity = .55; bl.rotation.x = -Math.PI / 2; S.root.add(bl); b.blob = bl; }
+  let VP = M.I; const DBG = { ra: 1, sp: 1 };
   function render(now) {
-    raf = 0; if (!gl || !S || !ready) return;
+    raf = 0; if (!R3 || !S || !ready) return;
     let more = false;
     if (cam.tw) { const t = cam.tw, p = Math.min(1, (now - t.t0) / t.d), e = p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
       for (let i = 0; i < 3; i++) { cam.p[i] = t.a.p[i] + (t.b.p[i] - t.a.p[i]) * e; cam.t[i] = t.a.t[i] + (t.b.t[i] - t.a.t[i]) * e; }
@@ -445,30 +366,18 @@ const H3 = (() => {
       const lt = S.drag === id ? 1 : 0; if (Math.abs(lt - b.lift) > .01) { b.lift += (lt - b.lift) * Math.min(1, f * 1.3); mv = true; } else b.lift = lt;
       if (mv) more = true; }
     if (onFrame) onFrame();
-    gl.viewport(0, 0, cv.width, cv.height); gl.clearColor(.035, .033, .032, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    PROJ = M.persp(CFG.fov, W / H, .05, 60); VIEW = M.look(cam.p, cam.t, [0, 1, 0]); VP = M.mul(PROJ, VIEW);
-    gl.useProgram(prog); gl.uniformMatrix4fv(U.uVP, false, VP); gl.uniform3fv(U.uEye, cam.p);
-    const mins = [], maxs = [], leds = [], pit = [], spots = [];
-    S.keys.forEach(k => { const c = S.cabs[k], l = c.led; mins.push(l[0], l[1], l[2]); maxs.push(l[3], l[4], l[5]); leds.push(S.led[k] * (c.kor ? .42 : 1.0), c.R, 0); pit.push(c.rowBase, c.pitch); spots.push(.35 + .65 * (c.open ? 1 : 0)); });
-    gl.uniform3fv(U["uCMin[0]"], mins); gl.uniform3fv(U["uCMax[0]"], maxs); gl.uniform3fv(U["uCLed[0]"], leds); gl.uniform2fv(U["uCPitch[0]"], pit); gl.uniform1fv(U["uSpotI[0]"], spots); gl.uniform1i(U.uNC, S.keys.length);
-    gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
-    for (const o of S.opaque) draw(o.geo, null, o.tex || matTex(o.mat), 0, 1, 0, 0, o.mat);
-    for (const l of S.leds) draw(l.geo, null, null, 0, 1, .25 + S.led[l.key] * 1.9, 0, { env: 0 });
-    // 병 밑 접지 그림자
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2, -2);
-    for (const id in S.bottles) { if (S.hide.has(id)) continue; const b = S.bottles[id], fl = 1 - b.lift; if (fl < .05) continue;
-      draw(S.blob, M.T(b.pos[0], b.tgt[1] + .0012, b.tgt[2], b.rad * 3.1), TX.blob, 4, .62 * fl * Math.max(.35, S.led[b.cab])); }
-    gl.disable(gl.POLYGON_OFFSET_FILL); gl.depthMask(true); gl.disable(gl.BLEND);
-    gl.disable(gl.CULL_FACE);
-    for (const id in S.bottles) { if (S.hide.has(id)) continue; const b = S.bottles[id]; draw(b.geo, M.T(b.pos[0], b.pos[1], b.pos[2] + b.lift * .1), b.tex, 1, 1, 0, Math.min(1, (S.led[b.cab] || 0) + b.lift * .3), BMAT); }
-    for (const k of S.keys) for (const d of S.cabs[k].doors) { d.m = M.trY(d.hinge[0], 0, 0, d.sign < 0 ? -d.ang : d.ang);
-      if (d.kor) { draw(d.frame, d.m, TX.lattice, 0, 1, 0, 0, { env: .15 }); draw(d.rim, d.m, TX.lacq, 0, 1, 0, 0, MAT.lacq); draw(d.hw, d.m, TX.brushed, 0, 1, 0, 0, MAT.brass); }
-      else { draw(d.frame, d.m, TX.brushed, 0, 1, 0, 0, MAT.bronze); draw(d.hw, d.m, TX.brushed, 0, 1, 0, 0, MAT.brass); } }
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
-    for (const k of S.keys) for (const d of S.cabs[k].doors) if (d.glass) draw(d.glass, d.m, null, 2, .1 + .26 * (1 - Math.min(1, d.ang / 1.2)), 0, .55, { env: 1 });
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE); for (const o of S.add) draw(o.geo, null, o.tex, 3, .9, 1.0);
-    for (const o of S.signs) { const l = S.led[o.key] || 0; draw(o.geo, null, o.tex, 5, 1, 1 + .55 * l); }
-    gl.depthMask(true); gl.disable(gl.BLEND);
+    VP = M.mul(M.persp(CFG.fov, W / H, .05, 60), M.look(cam.p, cam.t, [0, 1, 0]));
+    const c3 = R3.camera; c3.fov = CFG.fov * 180 / Math.PI; c3.aspect = W / H; c3.updateProjectionMatrix(); c3.position.set(cam.p[0], cam.p[1], cam.p[2]); c3.lookAt(cam.t[0], cam.t[1], cam.t[2]);
+    // 불빛: 고른 술장만 선반 LED가 켜지고 위 스포트가 세진다
+    for (const k of S.keys) { const c = S.cabs[k], l = S.led[k] || 0;
+      if (c.ledMat) c.ledMat.color.setRGB(1, .86, .66).multiplyScalar(.12 + l * 2.4);
+      if (c.ra) c.ra.intensity = DBG.ra * l * (c.kor ? 1.6 : 2.2); if (c.sp) c.sp.intensity = DBG.sp * (5 + 12 * l);
+      for (const d of c.doors) if (d.g) d.g.rotation.y = d.sign < 0 ? -d.ang : d.ang; }
+    for (const o of S.signs) { const l = S.led[o.key] || 0; o.face.emissiveIntensity = .12 + .55 * l; o.halo.opacity = .18 + .5 * l; }
+    for (const id in S.bottles) { const b = S.bottles[id], hid = S.hide.has(id); if (!b.mesh) continue; const l = S.led[b.cab] || 0;
+      b.mesh.visible = !hid; b.mesh.position.set(b.pos[0], b.pos[1], b.pos[2] + b.lift * .1); b.mesh.material.emissiveIntensity = .02 + .1 * Math.min(1, l + b.lift * .3);
+      const fl = 1 - b.lift; b.blob.visible = !hid && fl > .05; b.blob.position.set(b.pos[0], b.tgt[1] + .0012, b.tgt[2]); b.blob.scale.setScalar(b.rad * 3.1); b.blob.material.opacity = .62 * fl * Math.max(.35, l); }
+    R3.comp.render();
     if (!more) S.lastT = 0;
     if (more || dirty) { dirty = false; if (more) kick(); }
   }
@@ -515,20 +424,17 @@ const H3 = (() => {
     const ri = c.R - 1 - best, bi = c.inner[1] && x > (c.inner[0][1] + c.inner[1][0]) / 2 ? 1 : 0;
     return { ri, bi, inside: x > c.x0 - .2 && x < c.x1 + .2 && y > -.2 && y < c.h + .3 }; }
   // ── 시작·크기 ──
-  function init(canvas) { cv = canvas; gl = cv.getContext("webgl2", { antialias: true, alpha: false, powerPreference: "high-performance" }); if (!gl) return false;
-    prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
-    ["aP", "aN", "aT", "aC"].forEach((n, i) => gl.bindAttribLocation(prog, i, n)); gl.linkProgram(prog); if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-    const n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS); for (let i = 0; i < n; i++) { const u = gl.getActiveUniform(prog, i); U[u.name] = gl.getUniformLocation(prog, u.name); }
-    ["uVP", "uM", "uTex", "uUseTex", "uMode", "uOp", "uEye", "uEmit", "uFresnel", "uNC", "uMetal", "uEnv", "uBump"].forEach(k => U[k] = U[k] || gl.getUniformLocation(prog, k));
-    cv.addEventListener("webglcontextlost", e => e.preventDefault());
+  function init(canvas) { cv = canvas; if (okGL == null) { try { okGL = !!document.createElement("canvas").getContext("webgl2"); } catch { okGL = false; } } if (!okGL) return false;
     resize(); new ResizeObserver(resize).observe(cv); return true; }
-  function resize() { if (!cv) return; const r = cv.getBoundingClientRect(); if (!r.width) return; W = r.width; H = r.height; dpr = Math.max(.7, Math.min(devicePixelRatio || 1, MOB() ? 1.6 : 2, Math.sqrt((MOB() ? 1.1e6 : 3.2e6) / (W * H))));   // 큰 휴대폰 화면(폴드 펼침)도 화소 수 상한
-    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); dirty = true; kick(); }
+  // 화소 수 상한: 큰 휴대폰 화면(폴드 펼침)에서도 버벅이지 않게
+  function resize() { if (!cv) return; const r = cv.getBoundingClientRect(); if (!r.width) return; W = r.width; H = r.height; const mob = MOB();
+    dpr = Math.max(.7, Math.min(devicePixelRatio || 1, mob ? 1.5 : 2, Math.sqrt((mob ? 1.0e6 : 3.0e6) / (W * H))));
+    if (R3) { R3.renderer.setPixelRatio(dpr); R3.renderer.setSize(W, H, false); R3.comp.setPixelRatio(dpr); R3.comp.setSize(W, H); } dirty = true; kick(); }
   function setOpen(key) { if (!S) return; S.keys.forEach(k => { S.cabs[k].open = k === key; S.ledT[k] = k === key ? 1 : .04; }); kick(); }
   // 명판의 병 수만 다시 쓰기
   function label(key, n) { const c = S && S.cabs[key]; if (!c || !c.sign || c.sign.n === n) return; c.sign.n = n; makeSign(c); }
   return { init, build, setCam, label, fit, pick, rect, setOpen, kick, resize, planeAt, dragTo, endDrag, arrange, slotAt,
-    get S() { return S; }, get cam() { return cam; }, get size() { return [W, H]; }, CFG,
+    DBG, _dbg: () => ({ R3, S, T }), get S() { return S; }, get cam() { return cam; }, get size() { return [W, H]; }, CFG,
     hide(id, on) { if (!S) return; on ? S.hide.add(id) : S.hide.delete(id); kick(); }, hideAll() { if (S) { S.hide.clear(); kick(); } },
-    set onFrame(f) { onFrame = f; }, get ok() { return !!gl; } };
+    set onFrame(f) { onFrame = f; }, get ok() { return !!okGL; } };
 })();
