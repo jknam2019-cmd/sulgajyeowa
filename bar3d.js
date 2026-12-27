@@ -1,8 +1,8 @@
 // ───────── 마셔 봅시다: 바 3D (three.js · Poly Haven 재질) ─────────
 // 앱은 예전처럼 B3.init / build / set… 만 부른다. 실제 장면은 bar3d-engine.js(three.js 묶음)가 그리고,
 // 이 파일은 바 화면을 처음 열 때 그 묶음을 불러와 이어 준다. 재질·HDRI는 img/ph/ 아래(polyhaven.com, CC0).
-// 바 모양 미리보기: 주소에 ?bar=modern (되돌리기 ?bar=loft)
-function barStyle() { try { const q = new URLSearchParams(location.search).get("bar"); if (q) localStorage.setItem("hbBar", q); return localStorage.getItem("hbBar") || "loft"; } catch { return "loft"; } }
+// 바 모양: 기본은 모던. 예전 벽돌 바는 주소에 ?bar=loft (다시 모던은 ?bar=modern)
+function barStyle() { try { const q = new URLSearchParams(location.search).get("bar"); if (q) localStorage.setItem("hbBar", q); return localStorage.getItem("hbBar") || "modern"; } catch { return "modern"; } }
 const B3 = (() => {
   "use strict";
   let cv = null, api = null, loading = null, view = null, shift = 0, onFrame = null, okGL = null;
