@@ -522,8 +522,8 @@ const H3 = (() => {
     ["uVP", "uM", "uTex", "uUseTex", "uMode", "uOp", "uEye", "uEmit", "uFresnel", "uNC", "uMetal", "uEnv", "uBump"].forEach(k => U[k] = U[k] || gl.getUniformLocation(prog, k));
     cv.addEventListener("webglcontextlost", e => e.preventDefault());
     resize(); new ResizeObserver(resize).observe(cv); return true; }
-  function resize() { if (!cv) return; const r = cv.getBoundingClientRect(); if (!r.width) return; dpr = Math.min(devicePixelRatio || 1, MOB() ? 1.6 : 2);
-    W = r.width; H = r.height; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); dirty = true; kick(); }
+  function resize() { if (!cv) return; const r = cv.getBoundingClientRect(); if (!r.width) return; W = r.width; H = r.height; dpr = Math.max(.7, Math.min(devicePixelRatio || 1, MOB() ? 1.6 : 2, Math.sqrt((MOB() ? 1.1e6 : 3.2e6) / (W * H))));   // 큰 휴대폰 화면(폴드 펼침)도 화소 수 상한
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); dirty = true; kick(); }
   function setOpen(key) { if (!S) return; S.keys.forEach(k => { S.cabs[k].open = k === key; S.ledT[k] = k === key ? 1 : .04; }); kick(); }
   // 명판의 병 수만 다시 쓰기
   function label(key, n) { const c = S && S.cabs[key]; if (!c || !c.sign || c.sign.n === n) return; c.sign.n = n; makeSign(c); }

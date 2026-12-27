@@ -1289,8 +1289,10 @@ async function barSync(m, s, td, w0, w1) {
   const sc = [S.cal.y, S.cal.m, td, S.bar.day, JSON.stringify(Object.entries(kinds).map(([k, v]) => k + [...v].join("")))].join("|");
   if (BAR.sig.cal !== sc) { BAR.sig.cal = sc; BAR.cal = calCanvas(S.cal.y, S.cal.m, kinds, td, S.bar.day); B3.setCalendar(BAR.cal); }
   const src = b => b.cut ? trimSrc(blob(b.cut)) : shelfImg(b);
-  const pb = barBottles(m, w0, w1), bl = [...pb, ...m.bottles.filter(b => b.owned !== false && b.cut && !pb.includes(b.id)).map(b => b.id)].slice(0, 30), sb = bl.join(",");   // 계획 술 먼저, 빈 칸은 보유 술로
-  if (BAR.sig.b !== sb) { BAR.sig.b = sb; B3.setBottles(bl.map(id => ({ id, src: src(m.byB[id]), name: m.byB[id].ko }))); }
+  // 진열장: 보유 위스키 전부 + 이번 주 계획에 오른 다른 술. 계획에 오른 병은 강조(hi)
+  const pb = barBottles(m, w0, w1), wh = m.bottles.filter(b => b.owned !== false && b.cat === "whisky").map(b => b.id);
+  const bl = [...wh, ...pb.filter(id => !wh.includes(id))].slice(0, 42), sb = bl.join(",") + "|" + pb.join(",");
+  if (BAR.sig.b !== sb) { BAR.sig.b = sb; B3.setBottles(bl.map(id => ({ id, src: src(m.byB[id]), name: m.byB[id].ko, hi: pb.includes(id) }))); }
   const gl = barCocktails(m, S.bar.day && !(s && s.date === S.bar.day) ? null : s).map(id => { const c = m.byC[id]; return { id, kind: B3.glassType(c.glass), liq: liqOf(c) }; }), sg = JSON.stringify(gl);
   if (BAR.sig.glass !== sg) { BAR.sig.glass = sg; B3.setGlasses(gl); }
   const sd = S.bar.day && !(s && s.date === S.bar.day) ? null : s;   // 고른 날짜에 계획이 없으면 손님도 없다

@@ -605,7 +605,7 @@ export function create(canvas, opt = {}) {
     S.fridgeL = new THREE.PointLight(0xe8f0ff, 0, 1.1, 2); S.fridgeL.position.set((fr.x0 + fr.x1) / 2, .78, WALLZ + .3); G.add(S.fridgeL);
     S.hemi = MOD ? new THREE.HemisphereLight(0xfff0dc, 0x5a4434, 0) : new THREE.HemisphereLight(0x8090b0, 0x1a1210, 0); G.add(S.hemi);
     if (MOD) { S.coveL = ra(4, .05, 0xffcf96, V3(0, CEIL - .13, WALLZ + .08), V3(0, 0, WALLZ + .02));
-      S.amb = ra(5, 3, 0xfff1e0, V3(0, CEIL - .05, 2.2), V3(0, 0, 2.2)); }
+      S.amb = mob ? null : ra(5, 3, 0xfff1e0, V3(0, CEIL - .05, 2.2), V3(0, 0, 2.2)); }
 
     // ── 네온 간판 ──
     await (document.fonts && document.fonts.load ? Promise.race([document.fonts.load(`700 64px "Pretendard Variable"`, "술가져와"), new Promise(r => setTimeout(r, 1500))]).catch(() => {}) : 0);
@@ -696,14 +696,14 @@ export function create(canvas, opt = {}) {
     const m = new THREE.MeshPhysicalMaterial({ map: t, alphaTest: .45, roughness: MOD ? .12 : .22, clearcoat: 1, clearcoatRoughness: .04, envMapIntensity: MOD ? 1.6 : 1.1, emissive: MOD ? new THREE.Color(1, .86, .7) : new THREE.Color(0), emissiveMap: MOD ? t : null, emissiveIntensity: 0, specularIntensity: 1, ior: 1.5 });
     const mesh = new THREE.Mesh(g, m); mesh.castShadow = true; mesh.receiveShadow = true;
     return { mesh, rad: prof.rmax * wpx, h: H * prof.top }; }
-  const freeBottle = b => { S && S.bottleG.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.map.dispose(); b.mesh.material.dispose(); if (b.blob) { b.blob.parent && b.blob.parent.remove(b.blob); b.blob.material.dispose(); } };
+  const freeBottle = b => { S && b.hiG && S.bottleG.remove(b.hiG); S && S.bottleG.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.map.dispose(); b.mesh.material.dispose(); if (b.blob) { b.blob.parent && b.blob.parent.remove(b.blob); b.blob.material.dispose(); } };
   async function setBottles(list) { if (!S) return; const gen = ++BGEN, ids = list.map(b => b.id);
     for (const id of Object.keys(S.bottles)) if (!ids.includes(id)) { freeBottle(S.bottles[id]); delete S.bottles[id]; }
-    S.bottleOrder = ids.slice(0, 30); layoutBottles();
-    await Promise.all(list.slice(0, 30).map(async it => { if (S.bottles[it.id]) return; const b = await makeBottle(it); if (!b || gen !== BGEN || !S) { if (b) freeBottle(b); return; }
-      S.bottles[it.id] = { ...b, name: it.name }; S.bottleG.add(b.mesh); layoutBottles(); applyLights(); }));
+    S.bottleOrder = ids.slice(0, 42); for (const it of list) if (S.bottles[it.id]) S.bottles[it.id].hi = !!it.hi; layoutBottles();
+    await Promise.all(list.slice(0, 42).map(async it => { if (S.bottles[it.id]) return; const b = await makeBottle(it); if (!b || gen !== BGEN || !S) { if (b) freeBottle(b); return; }
+      S.bottles[it.id] = { ...b, name: it.name, hi: !!it.hi }; S.bottleG.add(b.mesh); layoutBottles(); applyLights(); }));
     shDirty = true; kick(); }
-  function layoutBottles() { const ids = S.bottleOrder.filter(id => S.bottles[id]), per = 10, rows = [[], [], []];
+  function layoutBottles() { const ids = S.bottleOrder.filter(id => S.bottles[id]), per = Math.max(10, Math.ceil(ids.length / 3)), rows = [[], [], []];
     ids.forEach((id, i) => rows[[1, 2, 0][Math.floor(i / per)] ?? 0].push(id));
     rows.forEach((r, ri) => { const w = 2 * BACKX - .3, n = Math.max(r.length, 1), sp = Math.min(.26, w / n);
       const xs = MOD ? (() => { const out = []; let left = n; const cnt = [0, 0, 0, 0];
@@ -712,8 +712,20 @@ export function create(canvas, opt = {}) {
       r.forEach((id, k) => { const b = S.bottles[id], y = SHELF[ri] + .062; b.pos = [xs ? xs[k] : -(n - 1) * sp / 2 + k * sp, y, WALLZ + .2 + (k % 2 ? .035 : -.01)];
         b.mesh.position.set(...b.pos); b.mesh.rotation.y = (k % 3 - 1) * .08;
         b.box = new THREE.Box3(V3(b.pos[0] - b.rad, y, b.pos[2] - b.rad), V3(b.pos[0] + b.rad, y + b.h, b.pos[2] + b.rad));
-        if (!b.blob) b.blob = blob(0, 0, 0, 1, 1, .6); b.blob.position.set(b.pos[0], y + .0015, b.pos[2]); b.blob.scale.set(b.rad * 3.2, b.rad * 3.2, 1); }); });
+        if (!b.blob) b.blob = blob(0, 0, 0, 1, 1, .6); b.blob.position.set(b.pos[0], y + .0015, b.pos[2]); b.blob.scale.set(b.rad * 3.2, b.rad * 3.2, 1);
+        if (MOD) hiDeco(b, y); }); });
     shDirty = true; kick(); }
+  // 계획에 오른 병 강조: 실제 바의 진열 조명처럼 병 앞 선반에 놋쇠 핀 조명이 병을 아래에서 비추고, 뒤판에 빛이 번진다
+  function hiDeco(b, y) {
+    if (b.hi && !b.hiG) { const g = new THREE.Group();
+      const puck = new THREE.Mesh(new THREE.CylinderGeometry(.022, .024, .012, 24), M.brassS); puck.position.set(0, .006, 0); g.add(puck);
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(.015, 20), M.hiLens || (M.hiLens = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.3, 1.5), toneMapped: false }))); lens.rotation.x = -Math.PI / 2; lens.position.y = .0125; g.add(lens);
+      const glowT = M.hiGlowT || (M.hiGlowT = canvasTex(64, 128, (x, w, h) => { const gr = x.createRadialGradient(w / 2, h * .85, 2, w / 2, h * .85, h * .8); gr.addColorStop(0, "rgba(255,200,130,.9)"); gr.addColorStop(.4, "rgba(255,170,90,.35)"); gr.addColorStop(1, "rgba(255,150,60,0)"); x.fillStyle = gr; x.fillRect(0, 0, w, h); }));
+      const gm = new THREE.MeshBasicMaterial({ map: glowT, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }), glow = new THREE.Mesh(new THREE.PlaneGeometry(.34, .46), gm); g.add(glow); b.hiGlow = gm;
+      const pl = new THREE.PointLight(0xffc888, 0, .55, 2); g.add(pl); b.hiL = pl; S.bottleG.add(g); b.hiG = g; }
+    if (!b.hi && b.hiG) { S.bottleG.remove(b.hiG); b.hiG.traverse(o => o.isMesh && o.geometry.dispose()); b.hiGlow.dispose(); b.hiG = null; }
+    if (b.hiG) { const fz = b.pos[2] + .07; b.mesh.position.z = b.pos[2] + .05; b.box.translate(V3(0, 0, .05)); b.hiG.position.set(b.pos[0], y, 0);
+      b.hiG.children[0].position.z = b.hiG.children[1].position.z = fz + .02; b.hiG.children[2].position.set(0, .2, WALLZ + .03); b.hiL.position.set(0, .05, fz + .03); } }
   function setGlasses(list) { if (!S) return; const ids = list.slice(0, 7).map(g => g.id + "|" + g.kind + "|" + g.liq.join(","));
     for (const k of Object.keys(S.glasses)) if (!ids.includes(k)) { const g = S.glasses[k]; S.glassG.remove(g.grp); g.grp.traverse(o => { if (o.isMesh) { o.geometry.dispose(); if (o.material !== M.glass && o.material !== M.blob) o.material.dispose(); } }); delete S.glasses[k]; }
     list.slice(0, 7).forEach((g, i) => { const k = ids[i]; if (S.glasses[k]) return; const gg = glassGeo(g.kind), grp = new THREE.Group();
@@ -779,7 +791,7 @@ export function create(canvas, opt = {}) {
     M.led.color.setRGB(1, .7, .4).multiplyScalar(.4 + 4.2 * oo); M.ledU.color.setRGB(1, .66, .36).multiplyScalar(.1 + 5 * oo);
     if (M.cubby) M.cubby.emissiveIntensity = .06 + .5 * oo; if (M.dl) M.dl.color.setRGB(1, .86, .68).multiplyScalar(.15 + 3.5 * oo);
     M.fridgeIn.color.setRGB(.55, .6, .66).multiplyScalar(.35 + .4 * oo); M.ttLed.color.setRGB(1, .25, .1).multiplyScalar(.6 + 4 * S.spin);
-    if (MOD) for (const b of Object.values(S.bottles)) b.mesh.material.emissiveIntensity = .03 + .2 * oo;
+    if (MOD) for (const b of Object.values(S.bottles)) { b.mesh.material.emissiveIntensity = b.hi ? .22 + .4 * oo : .03 + .2 * oo; if (b.hiL) { b.hiL.intensity = .25 + .55 * oo; b.hiGlow.color.setScalar(.45 + .55 * oo); } }
     for (const n of S.neon) { const lit = n.key === "main" ? (MOD ? .6 * oo : oo) : n.key === "open" ? (o > .5 ? oo : 0) : (o < .5 ? (1 - o) * (MOD ? .45 : .9) : 0);
       n.on.visible = lit > .01; n.on.color.setScalar(1.35 * lit); }
     scene.environmentIntensity = .08 + .1 * o; bloom.strength = (.18 + .2 * oo) * (mob ? .6 : 1); renderer.toneMappingExposure = .95 + .45 * (1 - o);
@@ -813,7 +825,7 @@ export function create(canvas, opt = {}) {
     S.record.rotation.y = -S.ang; S.armG.rotation.y = .2 - S.arm * .45; S.armG.position.y = BAR.top + .088 + (S.arm > .02 && S.arm < .98 ? .012 : 0);
     applyLights();
     if (shDirty || o0 === 0 && S.open > 0) { renderer.shadowMap.needsUpdate = true; shDirty = false; }
-    composer.render();
+    composer.render(); perfTick(now);
     if (more) kick();
   }
   function kick() { if (!raf) raf = requestAnimationFrame(render); }
@@ -850,8 +862,14 @@ export function create(canvas, opt = {}) {
   function stoolTags() { return S ? S.stools.map(s => ({ name: s.name, at: project([s.pos[0], .98, s.pos[2]]) })) : []; }
   // 주인장 자리: 카운터 안쪽(손님 반대편), 서 있는 눈높이
   function hostAt() { return S ? project([.35, 1.58, BAR.zb - .34]) : null; }
-  function resize() { const r = canvas.getBoundingClientRect(); if (!r.width) return; const dpr = Math.min(devicePixelRatio || 1, mob ? 1.5 : 1.75);
-    W = r.width; H = r.height; renderer.setPixelRatio(dpr); renderer.setSize(W, H, false); composer.setPixelRatio(dpr); composer.setSize(W, H); kick(); }
+  // 그리는 화소 수 상한: 휴대폰은 화면이 커져도(폴드 펼침 등) 약 100만 화소, 컴퓨터는 약 300만 화소. 프레임이 느리면 q를 줄여 더 낮춘다
+  const perf = { q: 1, acc: 0, n: 0, last: 0 };
+  function resize() { const r = canvas.getBoundingClientRect(); if (!r.width) return; W = r.width; H = r.height;
+    const budget = (mob ? 1.0e6 : 3.0e6) * perf.q, dpr = Math.max(.6, Math.min(devicePixelRatio || 1, mob ? 1.5 : 1.75, Math.sqrt(budget / (W * H))));
+    renderer.setPixelRatio(dpr); renderer.setSize(W, H, false); composer.setPixelRatio(dpr); composer.setSize(W, H); kick(); }
+  function perfTick(now) { if (perf.last && now - perf.last < 200) { perf.acc += now - perf.last; perf.n++; } perf.last = now;
+    if (perf.n >= 40) { const ms = perf.acc / perf.n; perf.acc = perf.n = 0;
+      if (ms > 26 && perf.q > .45) { perf.q = Math.max(.45, perf.q * .8); resize(); } else if (ms < 15 && perf.q < 1) { perf.q = Math.min(1, perf.q * 1.15); resize(); } } }
   function dispose() { if (!S) return; scene.remove(S.G); S.G.traverse(o => { if (o.isMesh) { o.geometry.dispose(); const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { if (!Object.values(M).includes(m)) { m.map && m.map !== T.record && m.map.dispose(); m.dispose(); } }); } if (o.isLight && o.shadow && o.shadow.map) o.shadow.map.dispose(); });
     S = null; ready = false; }
   canvas.addEventListener("webglcontextlost", e => e.preventDefault());
