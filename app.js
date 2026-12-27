@@ -1175,11 +1175,13 @@ function calHit(u, v) { const X = u * 1024, Y = v * 1024, L = BAR.cal && BAR.cal
 function calMove(n) { const c = S.cal; c.m += n; if (c.m < 0) { c.m = 11; c.y--; } if (c.m > 11) { c.m = 0; c.y++; } render(); }
 function barDay(ds) { if (!S.bar) S.bar = {}; const same = S.bar.day === ds, day = S.sessions.filter(x => x.date === ds).sort((a, b) => (a.time || "99").localeCompare(b.time || "99"));
   S.bar.day = ds; if (day.length) S.bar.sid = day[0].id; else S.bar.sid = null; if (!day.length && same) { S.modal = [{ kind: "sform", id: null, date: ds }]; drawModal(); $("#ov").classList.add("on"); return; } render(); }
+function openSess(td) { const t = S.sessions.find(x => x.date === td); return t || S.jukebox || { id: JB, kind: "jukebox", music: {} }; }
+function barIsOpen(td) { const t = S.sessions.find(x => x.date === td && x.barOpen); if (t) return true; const j = S.jukebox; return !!(j && j.barOpen && j.openDay === td && !S.sessions.some(x => x.date === td)); }
 function barHud(s, td) {
-  const kd = s && kindOf(s), canOpen = s && S.admin && s.date === td, open = s && s.barOpen && s.date === td;
+  const kd = s && kindOf(s), canOpen = S.admin, open = barIsOpen(td), ob = canOpen ? `<button class="btn sm ${open ? "closeb" : "openb"}" data-bopen="${esc(openSess(td).id)}">${open ? "CLOSE · 불 끄기" : "OPEN · 불 켜기"}</button>` : "";
   $("#bhud").innerHTML = s ? `<span class="now" data-sopen="${esc(s.id)}" title="자세히 보기">지금 바 · <span class="${kd === "host" ? "kh" : "ka"}">${KIND[kd]}</span> <b>${esc(s.title || (kd === "ask" ? "한잔 하고 싶어요" : "한잔 합시다"))}</b> · ${+s.date.slice(5, 7)}/${+s.date.slice(8)}(${DOW[dOf(s.date).getDay()]})${s.time ? " " + esc(s.time) : ""}</span>
-    ${canOpen ? `<button class="btn sm ${open ? "closeb" : "openb"}" data-bopen="${esc(s.id)}">${open ? "CLOSE · 불 끄기" : "OPEN · 불 켜기"}</button>` : ""}<button class="btn sm" data-bmusic>🎵 음악</button>`
-    : `<span class="now">다가오는 계획이 없다</span><button class="btn sm" data-bmusic>🎵 음악</button>`;
+    ${ob}<button class="btn sm" data-bmusic>🎵 음악</button>`
+    : `<span class="now">다가오는 계획이 없다</span>${ob}<button class="btn sm" data-bmusic>🎵 음악</button>`;
   const ms = musicSess(td), mp = $("#mpanel"); mp.hidden = !S.bar.music;
   if (!mp.hidden) { const a = document.activeElement, fid = a && mp.contains(a) && a.id, sel = fid && a.selectionStart != null ? [a.selectionStart, a.selectionEnd] : null, st = mp.scrollTop;
     const u = $("#songu"), tt = $("#songt"); if (u) S.ytQ = u.value; if (tt) S.ytT = tt.value;
@@ -1295,7 +1297,7 @@ async function barSync(m, s, td, w0, w1) {
   const gs = barGuests(sd).map(id => nameOf(id) || "손님"), ss = (sd ? sd.id : "") + gs.join(",");
   BAR.host = sd ? hostName() : "";
   if (BAR.sig.st !== ss) { BAR.sig.st = ss; B3.setStools(gs); }
-  const open = !!(s && s.barOpen && s.date === td), so = String(open);
+  const open = barIsOpen(td), so = String(open);
   if (BAR.sig.open !== so) { const first = BAR.sig.open === undefined; BAR.sig.open = so; B3.setOpen(open, first); }
   const mz = musicSess(td).music || {}, spin = !!(mz.on && mz.cur); if (BAR.sig.spin !== spin) { BAR.sig.spin = spin; B3.setSpin(spin); }
   const cv = mz.cur && mz.cur.vid ? ytThumb(mz.cur.vid) : ""; if (BAR.sig.cover !== cv) { BAR.sig.cover = cv; B3.setCover(cv); }
@@ -1883,8 +1885,8 @@ document.addEventListener("click", async e => {
   if (d.newday) { S.modal = [{ kind: "sform", id: null, date: d.newday }]; drawModal(); $("#ov").classList.add("on"); return; }
   if (d.sopen) { if (S.bar) { S.bar.sid = d.sopen; const x = S.sessions.find(s => s.id === d.sopen); if (x) S.bar.day = x.date; } render(); return openM("sess", d.sopen); }
   if (d.bmusic !== undefined) { S.bar.music = !S.bar.music; return render(); }
-  if (d.bopen) { const x = S.sessions.find(s => s.id === d.bopen); if (!x) return; const on = !x.barOpen, { id: _, ...rest } = x;
-    if (await put(`sessions/${x.id}`, { ...rest, barOpen: on, music: on ? rest.music || {} : { ...(rest.music || {}), on: false } })) toast(on ? "바 불을 켰다. 어서 오세요!" : "바 불을 껐다. 오늘도 수고했다!"); return; }
+  if (d.bopen) { const x = sessOf(d.bopen); if (!x || !S.admin) return; const td = today(), on = !(isJB(x) ? x.barOpen && x.openDay === td : x.barOpen), { id: _, ...rest } = x;
+    if (await put(`sessions/${x.id}`, { ...rest, ...(isJB(x) ? { kind: "jukebox", jukebox: true, openDay: td } : {}), barOpen: on, music: on ? rest.music || {} : { ...(rest.music || {}), on: false } })) toast(on ? "바 불을 켰다. 어서 오세요!" : "바 불을 껐다. 오늘도 수고했다!"); return; }
   if (d.mplay !== undefined || d.mnext !== undefined || d.mstop !== undefined) { const x = musicSess(); if (!x || !S.admin) return;
     if (d.mstop !== undefined) { await musicSet(x, { ...(x.music || {}), on: false }); return; }
     BAR.dj = true; if (S.local) ytEnsure();

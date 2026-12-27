@@ -136,6 +136,7 @@ export function create(canvas, opt = {}) {
   async function loadMaterials(root) { const jobs0 = [];
     const P = root + "img/ph/", names = ["brick", "floor", "wood", "plaster", "concrete", "steel", "leather"], set = {};
     if (MOD) { jobs0.push(tex(P + "marble_d.webp", true).then(t => (set.marbled = t)), tex(P + "window_city.jpg", true).then(t => (T.night = t)));
+      for (const n of ["linen"]) for (const k of ["d", "n", "a"]) jobs0.push(tex(P + n + "_" + k + ".webp", k === "d").then(t => (set[n + k] = t)));
       for (const n of ["parquet", "oakv", "walv"]) for (const k of ["d", "n", "a"]) jobs0.push(tex(P + n + "_" + k + ".webp", k === "d").then(t => (set[n + k] = t)));
       // Poly Haven 실사 스캔 모델(CC0)
       const GL = new GLTFLoader(); T.models = {};
@@ -173,6 +174,7 @@ export function create(canvas, opt = {}) {
       M.marble = new THREE.MeshPhysicalMaterial({ map: set.marbled, color: new THREE.Color(.86, .85, .83), roughness: .2, clearcoat: .7, clearcoatRoughness: .08, envMapIntensity: .8 });
       M.opal = new THREE.MeshStandardMaterial({ color: 0xfff6ea, roughness: .35, emissive: new THREE.Color(1, .8, .58) });
       M.brassS = new THREE.MeshStandardMaterial({ color: 0xcfa45e, metalness: 1, roughness: .32, envMapIntensity: 1.2 });
+      M.drape = new THREE.MeshPhysicalMaterial({ map: set.linend, normalMap: set.linenn, roughnessMap: set.linena, color: new THREE.Color(.98, .82, .64), vertexColors: true, roughness: 1, sheen: 1, sheenColor: new THREE.Color(1, .95, .88), sheenRoughness: .55, side: THREE.DoubleSide }); M.drape.normalScale.set(.6, .6);
       M.grille = std("leather", { ns: .3, p: { color: new THREE.Color(.09, .09, .09), roughness: 1 } });
       M.cone = new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: .55, metalness: .2 });
       M.cubby = new THREE.MeshStandardMaterial({ map: set.oakvd, color: new THREE.Color(.62, .52, .42), roughness: .85, emissive: new THREE.Color(1, .58, .28),
@@ -373,14 +375,16 @@ export function create(canvas, opt = {}) {
     for (const z of [WIN.z0, (WIN.z0 + colZ - .24) / 2, colZ - .24, colZ + .24, (colZ + .24 + WIN.z1) / 2, WIN.z1]) bx(fx0, 0, z - fw / 2, fx1, CEIL, z + fw / 2, "black", { cast: false });
     for (const [za, zb2] of [[WIN.z0, colZ - .24], [colZ + .24, WIN.z1]]) { const pane = new THREE.Mesh(new THREE.PlaneGeometry(zb2 - za, CEIL), M.pane); pane.rotation.y = Math.PI / 2; pane.position.set(LWX - .06, CEIL / 2, (za + zb2) / 2); G.add(pane); }
     buildCity();
-    // 커튼: 창 전체에 얇은 쉬어(바깥 불빛이 은은히 비침) + 칸 양끝에 모아 둔 두꺼운 리넨
-    { M.sheer = new THREE.MeshStandardMaterial({ color: 0xb8ad9e, roughness: 1, transparent: true, opacity: .24, side: THREE.DoubleSide, depthWrite: false });
-      M.drape = new THREE.MeshStandardMaterial({ color: 0x8f7d68, roughness: 1, side: THREE.DoubleSide });
-      const panel = (za, zb2, xo, amp, wav, mat) => { const w = zb2 - za, g = new THREE.PlaneGeometry(w, CEIL - .1, Math.max(8, Math.round(w * 40)), 1), p = g.attributes.position;
-        for (let i = 0; i < p.count; i++) { const z = p.getX(i); p.setZ(i, Math.sin((z + w / 2) / wav * Math.PI * 2) * amp); } g.computeVertexNormals(); g.rotateY(Math.PI / 2); g.translate(LWX + xo, (CEIL - .1) / 2, (za + zb2) / 2);
-        const me = new THREE.Mesh(g, mat); me.castShadow = mat === M.drape; me.receiveShadow = true; me.renderOrder = mat === M.sheer ? 1 : 0; G.add(me); };
-      bx(LWX + .05, CEIL - .06, WIN.z0, LWX + .3, CEIL, WIN.z1, "black", { cast: false });
-      for (const [za, zb2] of [[WIN.z0, colZ - .24], [colZ + .24, WIN.z1]]) {         panel(za, za + .42, .22, .05, .13, M.drape); panel(zb2 - .42, zb2, .22, .05, .13, M.drape); } }
+    // 커튼: 리넨 핀치 플리츠 커튼 — 창 칸마다 양쪽에서 한 장씩, 천장 레일에 매달려 열고 닫힌다(커튼을 누르면 움직임)
+    {
+      bx(LWX + .1, CEIL - .035, WIN.z0, LWX + .2, CEIL, WIN.z1, "black", { cast: false });                    // 천장 레일
+      const Hc = CEIL - .06, rng = mulberry(7); S.curtains = []; S.cur = S.curT = 1;
+      for (const [za, zb2] of [[WIN.z0 + .02, colZ - .26], [colZ + .26, WIN.z1 - .02]]) for (const side of [0, 1]) {
+        const half = (zb2 - za) / 2 + .03, n = Math.max(6, Math.round(half / .155)), sx = n * 14, sy = 34, g = new THREE.PlaneGeometry(1, 1, sx, sy);
+        const me = new THREE.Mesh(g, M.drape); me.castShadow = true; me.receiveShadow = true; G.add(me);
+        S.curtains.push({ me, g, uv0: g.attributes.uv.array.slice(), za, zb: zb2, side, half, n, ph: Array.from({ length: n + 2 }, () => rng() * .5), Hc });
+        S.picks.push({ kind: "curtain", box: new THREE.Box3(V3(LWX - .05, 0, za), V3(LWX + .45, CEIL, zb2)) }); }
+      layCurtains(); }
 
 
     // 월넛 벽판: 뒤 바 전체 뒤에 바닥부터 천장까지
@@ -511,15 +515,15 @@ export function create(canvas, opt = {}) {
         RB(.62, .16, .6, .06, 0, .36, .02); RB(.62, .5, .14, .06, 0, .62, -.26, -.18); RB(.12, .26, .62, .05, -.34, .5, 0); RB(.12, .26, .62, .05, .34, .5, 0);
         for (const [lx, lz] of [[-.32, -.26], [.32, -.26], [-.32, .28], [.32, .28]]) { const l = new THREE.Mesh(new THREE.CylinderGeometry(.018, .012, .28, 10), M.walnut); l.position.set(lx, .14, lz); l.castShadow = true; g.add(l); }
         g.position.set(x, 0, z); g.rotation.y = ry; G.add(g); const bl = blob(0, .002, 0, 1.1, 1.1, .5, g); };
-      chair(-3.0, .55, Math.PI / 2 + .35); chair(-3.0, 2.0, Math.PI / 2 - .35);
-      const tx = -2.95, tz = 1.28;
+      chair(-2.85, .05, Math.PI / 2 + .4); chair(-2.85, 1.35, Math.PI / 2 - .4);
+      const tx = -2.85, tz = .7;
       lat([[0, .2], [.012, .2], [.02, .03], [.42, .025], [.5, .07], [.52, 0]], tx, 0, tz, "brassS", { seg: 28 });
       { const g = new THREE.CylinderGeometry(.27, .27, .03, 40); g.translate(tx, .535, tz); worldUV(g, .6, false, [.3, .2]); put(g, "marble"); }
       lat([[0, .035], [.004, .036], [.08, .036], [.082, 0]], tx + .06, .55, tz - .04, "glassLite", { seg: 20, cast: false, recv: false });
       M.candle = new THREE.MeshBasicMaterial({ color: 0xffa040 }); { const f = new THREE.Mesh(new THREE.SphereGeometry(.009, 10, 8), M.candle); f.scale.y = 1.8; f.position.set(tx + .06, .62, tz - .04); G.add(f); }
       lat([[0, .03], [.06, .03], [.062, 0]], tx + .06, .55, tz - .04, "solid", { seg: 16, cast: false });
       // 플로어 램프: 둥근 놋쇠 받침 + 기둥 + 리넨 갓(안에서 빛남)
-      const fx = -3.25, fz = -.3;
+      const fx = -3.2, fz = -.75;
       lat([[0, .16], [.012, .16], [.02, 0]], fx, 0, fz, "brassS", { seg: 28 }); rod(V3(fx, .02, fz), V3(fx, 1.48, fz), .011, "brassS", { seg: 12 });
       M.shadeL = new THREE.MeshStandardMaterial({ color: 0xe9dcc4, roughness: .9, emissive: new THREE.Color(1, .78, .5), side: THREE.DoubleSide, emissiveIntensity: 1 });
       { const sh = new THREE.Mesh(new THREE.CylinderGeometry(.17, .22, .26, 36, 1, true), M.shadeL); sh.position.set(fx, 1.5, fz); G.add(sh); }
@@ -667,6 +671,18 @@ export function create(canvas, opt = {}) {
       const m = mats[k] || (mats[k] = M[k].clone()); m.lightMap = t; m.lightMapIntensity = 1; o.material = m; o.castShadow = !["wallM", "ceilM", "floorM"].includes(k); o.receiveShadow = true; });
     S.G.traverse(o => { if (o.isMesh && o.userData.st && BAKE.includes(o.userData.key)) o.visible = false; });
     S.G.add(g.scene); S.bakeMats = Object.values(mats); shDirty = true; applyLights(); kick(); }
+  function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function layCurtains() { if (!S || !S.curtains) return; const f = S.cur;
+    for (const c of S.curtains) { const g = c.g, p = g.attributes.position, uv = g.attributes.uv, w = .3 + (c.half - .3) * (1 - f), L = c.half * 2.1, lam = w / c.n, A0 = Math.min(.13, 1.45 * lam / Math.PI * Math.sqrt(Math.max(L / w - 1, 0)));
+      const x0 = LWX + .17, H = c.Hc; if (!g.attributes.color) g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(p.count * 3), 3)); const col = g.attributes.color;
+      for (let i = 0; i < p.count; i++) { const u = c.uv0[i * 2], v = c.uv0[i * 2 + 1], s = u * w, y = .015 + v * H, k = s / lam, fi = Math.floor(k);
+        const ph = c.ph[Math.min(fi, c.ph.length - 1)], top = v > .96 ? .55 : 1, bot = 1 + (1 - v) * .18;   // 위(주름 머리)는 얕게, 아래는 조금 퍼짐
+        const wave = Math.sin((k + ph * .2) * Math.PI * 2) * .82 + Math.sin((k + ph) * Math.PI * 4) * .12;
+        const z = c.side ? c.zb - s : c.za + s;
+        p.setXYZ(i, x0 + wave * A0 * top * bot + (1 - v) * .015, y, z); const sh = .55 + .45 * (wave * .5 + .5); col.setXYZ(i, sh, sh, sh);   // 골은 어둡게(주름 그늘)
+        uv.setXY(i, u * L * 3, v * H * 3); }
+      p.needsUpdate = true; uv.needsUpdate = true; col.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere(); }
+    shDirty = true; }
   function blob(x, y, z, sx, sz, a, parent) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), M.blob.clone()); m.material.opacity = a; m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); m.scale.set(sx, sz, 1); m.renderOrder = 1; (parent || S.blobG).add(m); return m; }
 
   // ── 바깥에서 바꾸는 것: 선반의 병, 카운터 위 잔, 의자 수, 불, 음악 ──
@@ -783,6 +799,7 @@ export function create(canvas, opt = {}) {
     const ease = (a, b, k) => { const v = a + (b - a) * (1 - Math.exp(-dt * k)); return Math.abs(b - v) < .002 ? b : v; };
     const o0 = S.open; S.open = ease(S.open, S.openT, 2.2); if (S.open !== S.openT) more = true;
     if (S.flick > 0) { S.flick = Math.max(0, S.flick - dt * .9); more = true; }
+    if (S.curtains && S.cur !== S.curT) { const dc = Math.min(.25, (now - (S.tc || now)) / 1000) || .016; S.cur = S.cur + Math.sign(S.curT - S.cur) * Math.min(Math.abs(S.curT - S.cur), dc * .5); layCurtains(); more = true; } S.tc = now;
     S.arm = ease(S.arm, S.armT, 1.6); if (S.arm !== S.armT) more = true;
     const want = S.spinT && S.arm > .85 ? 1 : 0; S.spin = ease(S.spin, want, want ? 2.5 : 1.2); if (S.spin > .001) { S.ang += dt * 3.49 * S.spin; more = true; } else S.spin = 0;
     if (S.spinT && S.arm < .86) more = true;
@@ -827,6 +844,7 @@ export function create(canvas, opt = {}) {
     for (const id of S.bottleOrder) { const b = S.bottles[id]; if (b && b.box) test(b.box, { kind: "bottle", id }); }
     for (const k of S.glassOrder) { const g = S.glasses[k]; if (g && g.box) test(g.box, { kind: "glass", id: g.id }); }
     const blk = ray.intersectBox(new THREE.Box3(V3(BAR.x0, 0, BAR.zb), V3(BAR.x1, BAR.top - .005, BAR.zf + .1)), tmp); if (blk && blk.distanceTo(ray.origin) < bt) return null;
+    if (best && best.kind === "curtain") { S.curT = S.curT > .5 ? 0 : 1; kick(); return null; }
     return best; }
   function project(p) { const v = V3(...p); const c = v.clone().applyMatrix4(camera.matrixWorldInverse); if (c.z >= 0) return null; v.project(camera); return [(v.x * .5 + .5) * W, (-v.y * .5 + .5) * H]; }
   function stoolTags() { return S ? S.stools.map(s => ({ name: s.name, at: project([s.pos[0], .98, s.pos[2]]) })) : []; }
