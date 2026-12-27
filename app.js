@@ -1062,7 +1062,8 @@ function barPlan(td) { if (!S.bar) S.bar = { sid: null, day: null, music: false 
 // 참석하는 사람(의자 수)
 function barGuests(s) { if (!s) return [];
   const ids = kindOf(s) === "host" ? S.rsvps.filter(r => r.sid === s.id && r.go === "yes").map(r => r.by) : [s.by, ...S.rsvps.filter(r => r.sid === s.id && r.go === "yes" && r.by !== s.by).map(r => r.by)];
-  return [...new Set(ids.filter(Boolean))]; }
+  return [...new Set(ids.filter(id => id && !(memOf(id) && memOf(id).role === "admin")))]; }   // 주인장은 의자가 아니라 카운터 안쪽
+const hostName = () => { const a = S.members.find(m => m.role === "admin"); return a ? a.name : ""; };
 // 그 주에 요청·메뉴에 오른 술
 function barBottles(m, w0, w1) { const out = [];
   S.sessions.filter(s => s.date >= w0 && s.date <= w1).forEach(s => {
@@ -1148,7 +1149,7 @@ function calHit(u, v) { const X = u * 1024, Y = v * 1024, L = BAR.cal && BAR.cal
   barDay(ymd(new Date(S.cal.y, S.cal.m, dn))); }
 function calMove(n) { const c = S.cal; c.m += n; if (c.m < 0) { c.m = 11; c.y--; } if (c.m > 11) { c.m = 0; c.y++; } render(); }
 function barDay(ds) { if (!S.bar) S.bar = {}; const same = S.bar.day === ds, day = S.sessions.filter(x => x.date === ds).sort((a, b) => (a.time || "99").localeCompare(b.time || "99"));
-  S.bar.day = ds; if (day.length) S.bar.sid = day[0].id; else if (same) { S.modal = [{ kind: "sform", id: null, date: ds }]; drawModal(); $("#ov").classList.add("on"); return; } render(); }
+  S.bar.day = ds; if (day.length) S.bar.sid = day[0].id; else S.bar.sid = null; if (!day.length && same) { S.modal = [{ kind: "sform", id: null, date: ds }]; drawModal(); $("#ov").classList.add("on"); return; } render(); }
 function barHud(s, td) {
   const kd = s && kindOf(s), canOpen = s && S.admin && s.date === td, open = s && s.barOpen && s.date === td;
   $("#bhud").innerHTML = s ? `<span class="now" data-sopen="${esc(s.id)}" title="자세히 보기">지금 바 · <span class="${kd === "host" ? "kh" : "ka"}">${KIND[kd]}</span> <b>${esc(s.title || (kd === "ask" ? "한잔 하고 싶어요" : "한잔 합시다"))}</b> · ${+s.date.slice(5, 7)}/${+s.date.slice(8)}(${DOW[dOf(s.date).getDay()]})${s.time ? " " + esc(s.time) : ""}</span>
@@ -1263,9 +1264,11 @@ async function barSync(m, s, td, w0, w1) {
   const src = b => b.cut ? trimSrc(blob(b.cut)) : shelfImg(b);
   const bl = barBottles(m, w0, w1), sb = bl.join(",");
   if (BAR.sig.b !== sb) { BAR.sig.b = sb; B3.setBottles(bl.map(id => ({ id, src: src(m.byB[id]), name: m.byB[id].ko }))); }
-  const gl = barCocktails(m, s).map(id => { const c = m.byC[id]; return { id, kind: B3.glassType(c.glass), liq: liqOf(c) }; }), sg = JSON.stringify(gl);
+  const gl = barCocktails(m, S.bar.day && !(s && s.date === S.bar.day) ? null : s).map(id => { const c = m.byC[id]; return { id, kind: B3.glassType(c.glass), liq: liqOf(c) }; }), sg = JSON.stringify(gl);
   if (BAR.sig.glass !== sg) { BAR.sig.glass = sg; B3.setGlasses(gl); }
-  const gs = barGuests(s).map(id => nameOf(id) || "손님"), ss = (s ? s.id : "") + gs.join(",");
+  const sd = S.bar.day && !(s && s.date === S.bar.day) ? null : s;   // 고른 날짜에 계획이 없으면 손님도 없다
+  const gs = barGuests(sd).map(id => nameOf(id) || "손님"), ss = (sd ? sd.id : "") + gs.join(",");
+  BAR.host = sd ? hostName() : "";
   if (BAR.sig.st !== ss) { BAR.sig.st = ss; B3.setStools(gs); }
   const open = !!(s && s.barOpen && s.date === td), so = String(open);
   if (BAR.sig.open !== so) { const first = BAR.sig.open === undefined; BAR.sig.open = so; B3.setOpen(open, first); }
@@ -1276,8 +1279,8 @@ function barShift() { const w = $("#barwrap").clientWidth, desk = w >= 900, foc 
   B3.shift = desk ? (foc ? .3 : -.06) : 0;   // 큰 화면: 음악 창이 오른쪽에 있으니 턴테이블은 왼쪽으로
   const v = foc ? B3.ttView(!desk) : desk ? { t: [-.62, 1.5, -.4], d: 6.3, yaw: -.06, pitch: .06 } : { t: [-.4, 1.5, -.4], d: 7.6, yaw: -.05, pitch: .06 };
   const k = JSON.stringify(v); if (BAR.sig.view === k) return; const glide = BAR.sig.view !== undefined && B3.ready; BAR.sig.view = k; B3.setView(v, glide ? 900 : 0); }
-function barTags() { const box = $("#btags"); if (!box) return; const tags = B3.stoolTags();
-  if (box.children.length !== tags.length) box.innerHTML = tags.map(t => `<span>${esc(t.name)}</span>`).join("");
+function barTags() { const box = $("#btags"); if (!box) return; const tags = [...B3.stoolTags(), ...(BAR.host ? [{ name: "🍸 " + BAR.host + " · 주인장", at: B3.hostAt(), host: true }] : [])];
+  if (box.dataset.k !== tags.map(t => t.name).join("|")) { box.dataset.k = tags.map(t => t.name).join("|"); box.innerHTML = tags.map(t => `<span${t.host ? ' class="host"' : ""}>${esc(t.name)}</span>`).join(""); }
   tags.forEach((t, i) => { const el = box.children[i]; if (!el) return; if (!t.at) { el.style.display = "none"; return; } el.style.display = ""; el.style.left = t.at[0] + "px"; el.style.top = t.at[1] + "px"; }); }
 function bindBar() { const st = $("#barstage");
   try { const g = document.createElement("canvas"); g.width = g.height = 160; const x = g.getContext("2d"), d = x.createImageData(160, 160);
@@ -1943,7 +1946,8 @@ async function connect() {
       else S[col] = rows;
       if (!snap.metadata.fromCache) got.add(col);
       if (got.size === cols.length) { clearTimeout(timer); $("#sync").textContent = "저장됨 · 자동 동기화"; }
-      if (col === "members" && !snap.metadata.fromCache) askJoin();
+      if (col === "members" && !snap.metadata.fromCache) { askJoin();
+        const mm = memOf(S.me); if (S.admin && mm && mm.role !== "admin" && !S.roleSet) { S.roleSet = 1; const { id: _i, ...rest } = mm; put(`members/${S.me}`, { ...rest, role: "admin" }); } }   // 주인장 표시(손님 의자에서 빼고 카운터 안쪽에 세운다)
       render(); meChip();
     }, err => { got.add(col); console.warn(col, err && err.code); if (err && err.code === "revoked") { S.db = null; banner("저장소 연결이 끊겼다. 새로고침해 주세요."); } render(); });
   }
