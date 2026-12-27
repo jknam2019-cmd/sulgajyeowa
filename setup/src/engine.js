@@ -140,7 +140,7 @@ export function create(canvas, opt = {}) {
       for (const n of ["parquet", "oakv", "walv"]) for (const k of ["d", "n", "a"]) jobs0.push(tex(P + n + "_" + k + ".webp", k === "d").then(t => (set[n + k] = t)));
       // Poly Haven 실사 스캔 모델(CC0)
       const GL = new GLTFLoader(); T.models = {};
-      for (const n of ["modern_arm_chair_01", "potted_plant_02", "potted_plant_04", "brass_vase_01"]) { nLoad++;
+      for (const n of ["modern_arm_chair_01", "potted_plant_02", "potted_plant_04", "brass_vase_01", "curtain"]) { nLoad++;
         jobs0.push(new Promise(res => GL.load(root + "img/m/" + n + ".glb", g => { T.models[n] = g.scene; nDone++; prog(); res(); }, undefined, () => { nDone++; prog(); res(); }))); } }
     const jobs = names.flatMap(n => [tex(P + n + "_d.webp", true).then(t => (set[n + "d"] = t)), tex(P + n + "_n.webp").then(t => (set[n + "n"] = t)), tex(P + n + "_a.webp").then(t => (set[n + "a"] = t))]);
     jobs.push(...jobs0); jobs.push(tex(P + "city.jpg", true).then(t => (T.city = t)));
@@ -174,7 +174,7 @@ export function create(canvas, opt = {}) {
       M.marble = new THREE.MeshPhysicalMaterial({ map: set.marbled, color: new THREE.Color(.86, .85, .83), roughness: .2, clearcoat: .7, clearcoatRoughness: .08, envMapIntensity: .8 });
       M.opal = new THREE.MeshStandardMaterial({ color: 0xfff6ea, roughness: .35, emissive: new THREE.Color(1, .8, .58) });
       M.brassS = new THREE.MeshStandardMaterial({ color: 0xcfa45e, metalness: 1, roughness: .32, envMapIntensity: 1.2 });
-      M.drape = new THREE.MeshPhysicalMaterial({ map: set.linend, normalMap: set.linenn, roughnessMap: set.linena, color: new THREE.Color(.98, .82, .64), vertexColors: true, roughness: 1, sheen: 1, sheenColor: new THREE.Color(1, .95, .88), sheenRoughness: .55, side: THREE.DoubleSide }); M.drape.normalScale.set(.6, .6);
+      M.drape = new THREE.MeshPhysicalMaterial({ map: set.linend, normalMap: set.linenn, roughnessMap: set.linena, color: new THREE.Color(.98, .82, .64), roughness: 1, sheen: 1, sheenColor: new THREE.Color(1, .95, .88), sheenRoughness: .55, side: THREE.DoubleSide }); M.drape.normalScale.set(.6, .6);
       M.grille = std("leather", { ns: .3, p: { color: new THREE.Color(.09, .09, .09), roughness: 1 } });
       M.cone = new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: .55, metalness: .2 });
       M.cubby = new THREE.MeshStandardMaterial({ map: set.oakvd, color: new THREE.Color(.62, .52, .42), roughness: .85, emissive: new THREE.Color(1, .58, .28),
@@ -378,11 +378,12 @@ export function create(canvas, opt = {}) {
     // 커튼: 리넨 핀치 플리츠 커튼 — 창 칸마다 양쪽에서 한 장씩, 천장 레일에 매달려 열고 닫힌다(커튼을 누르면 움직임)
     {
       bx(LWX + .1, CEIL - .035, WIN.z0, LWX + .2, CEIL, WIN.z1, "black", { cast: false });                    // 천장 레일
-      const Hc = CEIL - .06, rng = mulberry(7); S.curtains = []; S.cur = S.curT = 1;
+      // Blender 천 시뮬레이션(실제 리넨이 레일 고리에 매달려 밀리며 모이는 모습)을 네 단계(닫힘·⅓·⅔·열림)로 구워 모프로 잇는다
+      S.curtains = []; S.cur = S.curT = 1; const src = T.models && T.models.curtain; let cm = null; if (src) src.traverse(o => { if (o.isMesh && !cm) cm = o; });
       for (const [za, zb2] of [[WIN.z0 + .02, colZ - .26], [colZ + .26, WIN.z1 - .02]]) for (const side of [0, 1]) {
-        const half = (zb2 - za) / 2 + .03, n = Math.max(6, Math.round(half / .155)), sx = n * 14, sy = 34, g = new THREE.PlaneGeometry(1, 1, sx, sy);
-        const me = new THREE.Mesh(g, M.drape); me.castShadow = true; me.receiveShadow = true; G.add(me);
-        S.curtains.push({ me, g, uv0: g.attributes.uv.array.slice(), za, zb: zb2, side, half, n, ph: Array.from({ length: n + 2 }, () => rng() * .5), Hc });
+        const half = (zb2 - za) / 2 + .03;
+        if (cm) { const me = cm.clone(); me.material = M.drape; me.morphTargetInfluences = [0, 0, 0]; me.castShadow = me.receiveShadow = true; const grp = new THREE.Group(); grp.add(me);
+          grp.rotation.y = -Math.PI / 2; grp.scale.set(side ? -half / 1.72 : half / 1.72, 1, 1); grp.position.set(LWX + .17, .015, side ? zb2 : za); G.add(grp); S.curtains.push({ me }); }
         S.picks.push({ kind: "curtain", box: new THREE.Box3(V3(LWX - .05, 0, za), V3(LWX + .45, CEIL, zb2)) }); }
       layCurtains(); }
 
@@ -672,16 +673,9 @@ export function create(canvas, opt = {}) {
     S.G.traverse(o => { if (o.isMesh && o.userData.st && BAKE.includes(o.userData.key)) o.visible = false; });
     S.G.add(g.scene); S.bakeMats = Object.values(mats); shDirty = true; applyLights(); kick(); }
   function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-  function layCurtains() { if (!S || !S.curtains) return; const f = S.cur;
-    for (const c of S.curtains) { const g = c.g, p = g.attributes.position, uv = g.attributes.uv, w = .3 + (c.half - .3) * (1 - f), L = c.half * 2.1, lam = w / c.n, A0 = Math.min(.13, 1.45 * lam / Math.PI * Math.sqrt(Math.max(L / w - 1, 0)));
-      const x0 = LWX + .17, H = c.Hc; if (!g.attributes.color) g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(p.count * 3), 3)); const col = g.attributes.color;
-      for (let i = 0; i < p.count; i++) { const u = c.uv0[i * 2], v = c.uv0[i * 2 + 1], s = u * w, y = .015 + v * H, k = s / lam, fi = Math.floor(k);
-        const ph = c.ph[Math.min(fi, c.ph.length - 1)], top = v > .96 ? .55 : 1, bot = 1 + (1 - v) * .18;   // 위(주름 머리)는 얕게, 아래는 조금 퍼짐
-        const wave = Math.sin((k + ph * .2) * Math.PI * 2) * .82 + Math.sin((k + ph) * Math.PI * 4) * .12;
-        const z = c.side ? c.zb - s : c.za + s;
-        p.setXYZ(i, x0 + wave * A0 * top * bot + (1 - v) * .015, y, z); const sh = .55 + .45 * (wave * .5 + .5); col.setXYZ(i, sh, sh, sh);   // 골은 어둡게(주름 그늘)
-        uv.setXY(i, u * L * 3, v * H * 3); }
-      p.needsUpdate = true; uv.needsUpdate = true; col.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere(); }
+  function layCurtains() { if (!S || !S.curtains) return; const f = S.cur, k = Math.min(2, Math.floor(f / (1 / 3))), t = (f - k / 3) * 3, w = [0, 0, 0];
+    if (k === 0) w[0] = t; else { w[k - 1] = 1 - t; w[k] = t; } if (f >= 1) { w[0] = w[1] = 0; w[2] = 1; }
+    for (const c of S.curtains) c.me.morphTargetInfluences.splice(0, 3, ...w);
     shDirty = true; }
   function blob(x, y, z, sx, sz, a, parent) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), M.blob.clone()); m.material.opacity = a; m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); m.scale.set(sx, sz, 1); m.renderOrder = 1; (parent || S.blobG).add(m); return m; }
 
@@ -811,7 +805,7 @@ export function create(canvas, opt = {}) {
     const ease = (a, b, k) => { const v = a + (b - a) * (1 - Math.exp(-dt * k)); return Math.abs(b - v) < .002 ? b : v; };
     const o0 = S.open; S.open = ease(S.open, S.openT, 2.2); if (S.open !== S.openT) more = true;
     if (S.flick > 0) { S.flick = Math.max(0, S.flick - dt * .9); more = true; }
-    if (S.curtains && S.cur !== S.curT) { const dc = Math.min(.25, (now - (S.tc || now)) / 1000) || .016; S.cur = S.cur + Math.sign(S.curT - S.cur) * Math.min(Math.abs(S.curT - S.cur), dc * .5); layCurtains(); more = true; } S.tc = now;
+    if (S.curtains && S.cur !== S.curT) { const dc = Math.min(.25, (now - (S.tc || now)) / 1000) || .016; S.cur = S.cur + Math.sign(S.curT - S.cur) * Math.min(Math.abs(S.curT - S.cur), dc * .32); layCurtains(); more = true; } S.tc = now;
     S.arm = ease(S.arm, S.armT, 1.6); if (S.arm !== S.armT) more = true;
     const want = S.spinT && S.arm > .85 ? 1 : 0; S.spin = ease(S.spin, want, want ? 2.5 : 1.2); if (S.spin > .001) { S.ang += dt * 3.49 * S.spin; more = true; } else S.spin = 0;
     if (S.spinT && S.arm < .86) more = true;

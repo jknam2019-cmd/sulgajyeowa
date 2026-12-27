@@ -184,7 +184,7 @@ const BOOK = (() => {
     x.restore(); }
   function redrawFor(src) { for (const o of cache.values()) { const p = P[o.i]; if (p && p.it && p.it.img === src) { drawPage(o); if (GL.tex && (GL.srcF === o.cv || GL.srcB === o.cv)) GL.upload(o.cv, GL.srcB === o.cv); } } }
   // ── 크기 ──
-  function size() { const r = el.stage.getBoundingClientRect(), mob = r.width < 760; dual = !mob; DPR = Math.min(devicePixelRatio || 1, 2);
+  function size() { const r = el.stage.getBoundingClientRect(), mob = r.width < 760; dual = !mob; DPR = Math.min(devicePixelRatio || 1, matchMedia("(pointer:coarse)").matches ? 1.5 : 2);   // 휴대폰(폴드 펼침 포함)은 1.5배까지
     const top = mob ? 60 : 76, bot = mob ? 64 : 72, ah = Math.max(300, r.height - top - bot - (mob ? 10 : 30)), aw = r.width - (mob ? 26 : 120);
     W = Math.floor(Math.min(dual ? aw / 2 : aw, ah * .7)); H = Math.floor(W / .7); U = W / 25;
     el.bk.style.width = (dual ? W * 2 : W) + "px"; el.bk.style.height = H + "px"; el.bk.style.fontSize = U + "px";

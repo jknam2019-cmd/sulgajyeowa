@@ -7,3 +7,5 @@
 
 창밖 사진: Unsplash(무료 라이선스) photo-1678649361912-c73aa0be18a1 (서울, 블루 아워)
 실사 모델: Poly Haven(CC0) modern_arm_chair_01, potted_plant_02, potted_plant_04, brass_vase_01
+
+커튼: curtain_sim.py(Blender 천 시뮬레이션, 고리를 레일 따라 밀며 닫힘·⅓·⅔·열림 4단계 저장) → curtain_export.py(모프 타깃 glb) → gltf-transform quantize → img/m/curtain.glb
