@@ -216,24 +216,58 @@ async function fillPhotos(cid) { const c = S.guide.cats.find(x => x.id === cid);
     if (id === false) break; if (!id) continue;
     const gp = { ...((S.meta || {}).gphotos || {}), [it.key]: id }; S.meta = { ...(S.meta || {}), gphotos: gp }; if (await put("meta/gphotos", { gphotos: gp })) n++; }
   render(); if (n) toast(`사진 ${n}장을 넣었다`); }
-// 붙여넣은 제품 사진 정리: 흰(단색) 배경을 투명하게 지우고 병만 남도록 잘라 낸다
+// ▼ 배경 지우기 공통
+// 테두리 색으로 배경을 잰다: 배경색·잡티 정도·단색 여부
+function bgStats(px, w, h) { const B = []; for (let i = 0; i < w; i += 2) B.push(i, (h - 1) * w + i); for (let j = 0; j < h; j += 2) B.push(j * w, j * w + w - 1);
+  const med = k => { const v = B.map(i => px[i * 4 + k]).sort((p, q) => p - q); return v[v.length >> 1]; }, bg = [med(0), med(1), med(2)];
+  const ds = B.map(i => Math.abs(px[i * 4] - bg[0]) + Math.abs(px[i * 4 + 1] - bg[1]) + Math.abs(px[i * 4 + 2] - bg[2])).sort((p, q) => p - q);
+  const noise = ds[Math.floor(ds.length * .8)], uniform = ds.filter(d => d < 24).length / ds.length > .8;
+  return { bg, noise, uniform, tol: uniform ? Math.max(8, Math.min(22, Math.round(noise * 1.5 + 6))) : 28 }; }
+// 병은 좌우 대칭이고 가로로 볼록하다: 흰 병처럼 배경과 같은 색이라 같이 지워진 부분을 거울·이웃 줄로 메운다
+// bg: 1=배경(지움). 가장 큰 덩어리의 윤곽만 보고 안쪽을 채운다. 기울었거나 옆에 다른 물건이 있으면 건드리지 않는다
+function bottleShape(bg, w, h, box) { const N = w * h, lab = new Int32Array(N), Q = new Int32Array(N); let L = 0, bestL = 0, best = 0;
+  for (let p = 0; p < N; p++) if (!bg[p] && !lab[p]) { L++; let qh = 0, qt = 0, n = 0; Q[qt++] = p; lab[p] = L;
+    while (qh < qt) { const a = Q[qh++], ax = a % w; n++; if (ax > 0 && !bg[a - 1] && !lab[a - 1]) { lab[a - 1] = L; Q[qt++] = a - 1; } if (ax < w - 1 && !bg[a + 1] && !lab[a + 1]) { lab[a + 1] = L; Q[qt++] = a + 1; } if (a >= w && !bg[a - w] && !lab[a - w]) { lab[a - w] = L; Q[qt++] = a - w; } if (a < N - w && !bg[a + w] && !lab[a + w]) { lab[a + w] = L; Q[qt++] = a + w; } }
+    if (n > best) { best = n; bestL = L; } }
+  if (!bestL || best < 200) return 0;
+  const Lx = new Int32Array(h).fill(-1), Rx = new Int32Array(h).fill(-1);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (lab[y * w + x] === bestL) { if (Lx[y] < 0) Lx[y] = x; Rx[y] = x; }
+  const rows = []; let maxW = 0; for (let y = 0; y < h; y++) if (Lx[y] >= 0) { rows.push(y); maxW = Math.max(maxW, Rx[y] - Lx[y]); }
+  if (rows.length < 12) return 0;
+  const mids = rows.filter(y => Rx[y] - Lx[y] >= maxW * .35).map(y => (Lx[y] + Rx[y]) / 2).sort((p, q) => p - q), ax = mids[mids.length >> 1];
+  // 좌우가 크게 다른 줄이 많으면(기운 병, 옆 물건) 대칭으로 메우지 않는다
+  if (rows.filter(y => Math.abs((ax - Lx[y]) - (Rx[y] - ax)) > maxW * .12).length > rows.length * .35) return 0;
+  const top = rows[0], bot = rows[rows.length - 1], r = new Float32Array(h).fill(-1);
+  for (const y of rows) r[y] = Math.max(ax - Lx[y], Rx[y] - ax);
+  // 위아래 이웃 줄보다 움푹 꺼진 줄(양쪽이 함께 지워진 곳)은 둘 중 좁은 쪽 폭까지 메운다 — 어깨·목처럼 좁아지는 곳은 그대로
+  const k = Math.max(3, Math.round((bot - top) * .04)), r2 = Float32Array.from(r);
+  for (let y = top; y <= bot; y++) { let up = -1, dn = -1; for (let i = 1; i <= k; i++) { if (y - i >= top) up = Math.max(up, r[y - i]); if (y + i <= bot) dn = Math.max(dn, r[y + i]); } r2[y] = Math.max(r[y], Math.min(up, dn)); }
+  const X0 = box ? box.x0 : 0, X1 = box ? box.x1 : w, Y0 = box ? box.y0 : 0, Y1 = box ? box.y1 : h; let n = 0;
+  for (let y = Math.max(top, Y0); y <= Math.min(bot, Y1 - 1); y++) { if (r2[y] < 0) continue; const a = Math.max(X0, Math.ceil(ax - r2[y])), b = Math.min(X1 - 1, Math.floor(ax + r2[y])); for (let x = a; x <= b; x++) { const p = y * w + x; if (bg[p]) { bg[p] = 0; n++; } } }
+  return n; }
+// 붙여넣은 제품 사진 정리: 단색 배경을 투명하게 지우고 병만 남도록 잘라 낸다
 async function cutout(file) {
-  try { const bm = await createImageBitmap(file), sc = Math.min(1, 1000 / Math.max(bm.width, bm.height)), w = Math.max(1, Math.round(bm.width * sc)), h = Math.max(1, Math.round(bm.height * sc));
+  try { const bm = await createImageBitmap(file), sc = Math.min(1, 1000 / Math.max(bm.width, bm.height)), w = Math.max(1, Math.round(bm.width * sc)), h = Math.max(1, Math.round(bm.height * sc)), N = w * h;
     const cv = document.createElement("canvas"); cv.width = w; cv.height = h; const x = cv.getContext("2d", { willReadFrequently: true }); x.drawImage(bm, 0, 0, w, h);
     const im = x.getImageData(0, 0, w, h), a = im.data, border = [];
     for (let i = 0; i < w; i++) border.push(i, (h - 1) * w + i); for (let j = 0; j < h; j++) border.push(j * w, j * w + w - 1);
     const clear = border.filter(i => a[i * 4 + 3] < 20).length / border.length;
-    if (clear < .5) { const med = k => { const v = border.map(i => a[i * 4 + k]).sort((p, q) => p - q); return v[v.length >> 1]; }, bg = [med(0), med(1), med(2)];
-      const dist = i => Math.abs(a[i * 4] - bg[0]) + Math.abs(a[i * 4 + 1] - bg[1]) + Math.abs(a[i * 4 + 2] - bg[2]);
-      if (border.filter(i => dist(i) < 60).length / border.length > .6) { const seen = new Uint8Array(w * h), st = border.filter(i => dist(i) < 60); st.forEach(i => seen[i] = 1);
-        while (st.length) { const i = st.pop(); a[i * 4 + 3] = 0; const px = i % w;
-          for (const j of [px > 0 ? i - 1 : -1, px < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < w * h && !seen[j]) { seen[j] = 1; if (dist(j) < 60) st.push(j); } }
-        // 지운 곳과 맞닿은 테두리는 반쯤 투명하게(하얀 테두리 줄이기)
-        for (let i = 0; i < w * h; i++) if (a[i * 4 + 3] && dist(i) < 110) { const px = i % w; if ((px > 0 && !a[(i - 1) * 4 + 3]) || (px < w - 1 && !a[(i + 1) * 4 + 3]) || (i >= w && !a[(i - w) * 4 + 3]) || (i < w * h - w && !a[(i + w) * 4 + 3])) a[i * 4 + 3] = 110; } } }
+    if (clear < .5) { const st = bgStats(a, w, h), bg = st.bg, tol = st.uniform ? st.tol : 60;
+      // 잡티를 줄인 사본(3×3 평균)으로 판단
+      const bl = new Float32Array(N * 3); for (let y = 0; y < h; y++) for (let X = 0; X < w; X++) { let r = 0, g = 0, b = 0, n = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = X + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue; const q = (yy * w + xx) * 4; r += a[q]; g += a[q + 1]; b += a[q + 2]; n++; } const p = (y * w + X) * 3; bl[p] = r / n; bl[p + 1] = g / n; bl[p + 2] = b / n; }
+      const dist = i => Math.abs(bl[i * 3] - bg[0]) + Math.abs(bl[i * 3 + 1] - bg[1]) + Math.abs(bl[i * 3 + 2] - bg[2]);
+      if (border.filter(i => dist(i) < Math.max(tol, 24)).length / border.length > .6) { const m = new Uint8Array(N), stk = border.filter(i => dist(i) < tol); stk.forEach(i => m[i] = 1);
+        while (stk.length) { const i = stk.pop(), px = i % w;
+          for (const j of [px > 0 ? i - 1 : -1, px < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < N && !m[j] && dist(j) < tol) { m[j] = 1; stk.push(j); } }
+        if (st.uniform) bottleShape(m, w, h);   // 흰 병이 같이 지워진 곳 메우기
+        for (let i = 0; i < N; i++) if (m[i]) a[i * 4 + 3] = 0;
+        // 지운 곳과 맞닿은 테두리는 반쯤 투명하게(배경색에 아주 가까운 것만 — 흰 병 가장자리는 살린다)
+        for (let i = 0; i < N; i++) if (a[i * 4 + 3] && dist(i) < tol * 2) { const px = i % w; if ((px > 0 && !a[(i - 1) * 4 + 3]) || (px < w - 1 && !a[(i + 1) * 4 + 3]) || (i >= w && !a[(i - w) * 4 + 3]) || (i < N - w && !a[(i + w) * 4 + 3])) a[i * 4 + 3] = 150; } } }
     let x0 = w, y0 = h, x1 = -1, y1 = -1; for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (a[(j * w + i) * 4 + 3] > 24) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j; }
     if (x1 < 0) return file; x.putImageData(im, 0, 0); const pd = Math.round(Math.max(x1 - x0, y1 - y0) * .03), ow = x1 - x0 + 1 + pd * 2, oh = y1 - y0 + 1 + pd * 2;
     const o = document.createElement("canvas"); o.width = ow; o.height = oh; o.getContext("2d").drawImage(cv, x0 - pd, y0 - pd, ow, oh, 0, 0, ow, oh);
     return await new Promise(r => o.toBlob(b => r(b || file), "image/png")); } catch { return file; } }
+// ▲ 배경 지우기 공통
 const GTABS = c => [["base", "기본"], ["make", "만드는 법"], ["kind", `${c.name} 구분`], ...(c.terms || c.label ? [["label", "표기 읽는 법"]] : [])];
 function rGuide() {
   const g = S.guide; if (!g) return;
@@ -652,7 +686,8 @@ async function startCut(id) {
   for (let y = 0; y < h; y++) for (let X = 0; X < w; X++) { const p = y * w + X; for (let c = 0; c < 3; c++) { let v = 0, k = 0; for (let o = -1; o <= 1; o++) { const yy = y + o; if (yy < 0 || yy >= h) continue; v += tmp[(yy * w + X) * 3 + c]; k++; } bl[p * 3 + c] = v / k; } }
   const gr = new Float32Array(N);
   for (let y = 1; y < h - 1; y++) for (let X = 1; X < w - 1; X++) { const p = y * w + X; let gx = 0, gy = 0; for (let c = 0; c < 3; c++) { gx += Math.abs(bl[(p + 1) * 3 + c] - bl[(p - 1) * 3 + c]); gy += Math.abs(bl[(p + w) * 3 + c] - bl[(p - w) * 3 + c]); } gr[p] = Math.max(gx, gy) / 2; }
-  CE.st = { id, file, w, h, N, src, bl, gr, tol: 28, edge: true, auto: true, tool: "fill", brush: 18, ops: [], box: null, ghost: true, A: null };
+  const bs = bgStats(src, w, h);   // 단색(흰) 배경이면 허용 범위를 좁히고 색 따라가기를 끈다 → 흰 병이 같이 지워지지 않게
+  CE.st = { id, file, w, h, N, src, bl, gr, tol: bs.tol, drift: !bs.uniform, shape: bs.uniform, edge: true, auto: true, tool: "fill", brush: 18, ops: [], box: null, ghost: true, A: null };
   S.modal.push({ kind: "cut", id }); modalDirty = false; drawModal(); $("#ov").classList.add("on"); document.body.style.overflow = "hidden";
 }
 function mCut() {
@@ -668,6 +703,7 @@ function mCut() {
       <label class="rng">붓 크기 <b id="cebrv">${st.brush}</b><input type="range" min="4" max="70" value="${st.brush}" id="cebr"></label>
       <label class="ck"><input type="checkbox" id="ceauto" ${st.auto ? "checked" : ""}> 사진 가장자리 배경 자동으로 지우기</label>
       <label class="ck"><input type="checkbox" id="ceedge" ${st.edge ? "checked" : ""}> 병 윤곽선 넘지 않기</label>
+      <label class="ck"><input type="checkbox" id="ceshape" ${st.shape ? "checked" : ""}> 병 모양대로 메우기 <span class="muted" style="font-size:12px">(흰 병이 같이 지워질 때)</span></label>
       <label class="ck"><input type="checkbox" id="ceghost" ${st.ghost ? "checked" : ""}> 지운 부분 흐리게 보기</label>
       <div class="chips"><button type="button" class="btn sm" data-ceundo>되돌리기</button><button type="button" class="btn sm ghost" data-ceclear>처음부터</button></div>
       <div class="chips" style="margin-top:auto"><button class="btn pri" data-cutsave="cut">이대로 저장</button><button class="btn" data-cutsave="orig">배경 그대로 저장</button><button class="btn ghost" data-cancel>취소</button></div>
@@ -699,6 +735,7 @@ function ceMount() {
   $("#cebr").oninput = e => { st.brush = +e.target.value; $("#cebrv").textContent = st.brush; };
   $("#ceauto").onchange = e => { st.auto = e.target.checked; ceRun(); };
   $("#ceedge").onchange = e => { st.edge = e.target.checked; ceRun(); };
+  $("#ceshape").onchange = e => { st.shape = e.target.checked; ceRun(); };
   $("#ceghost").onchange = e => { st.ghost = e.target.checked; ceDraw(); };
   ceRun();
 }
@@ -725,7 +762,8 @@ function ceRun() {
       if (gr[q] > G) continue;
       if (cd(q, r) > tol * 1.5) continue;
       // 배경이 서서히 변하면 기준색도 따라간다(경계선 안쪽에서만)
-      ref[q] = cd(q, r) < tol * 0.5 ? r : q; bg[q] = 1; Q[qt++] = q; } }
+      ref[q] = !st.drift || cd(q, r) < tol * 0.5 ? r : q; bg[q] = 1; Q[qt++] = q; } }
+  if (st.shape) { const b0 = bg.slice(); bottleShape(bg, w, h, box); for (let p = 0; p < N; p++) if (b0[p] && !bg[p]) keep[p] = 1; }   // 메운 곳은 가장자리 투명 처리에서도 살린다
   // 붓은 순서대로 덮어쓴다
   st.ops.forEach(o => { if (o.t === "erase") stamp(o, bg, 1); else if (o.t === "keep") stamp(o, bg, 0); });
   // 작은 부스러기(남은 배경 점) 없애기
@@ -1360,7 +1398,7 @@ function bhelpDraw() { const f = $("#bform"), box = $("#bhelp"); if (!f || !box)
   const parts = [];
   if (!f.dataset.id && h.have.length) parts.push(`<div class="bh"><b>이미 술장에 있다</b>${h.have.map(b => `<button type="button" class="chip" data-ob="${esc(b.id)}">${esc(b.ko)} 열기 →</button>`).join("")}</div>`);
   if (h.ex.length) parts.push(`<div class="bh"><b>주류 설명의 예시 병</b>${h.ex.map((x, i) => `<button type="button" class="chip" data-bex="${i}">${esc(x.ko)} <span class="muted">${esc(x.en)}</span> · 이걸로 채우기</button>`).join("")}</div>`);
-  if (st.busy) parts.push('<div class="bh"><span class="spin"></span> 구글 검색으로 찾는 중… (10초쯤)</div>');
+  if (st.busy) parts.push('<div class="bh"><span class="spin"></span> 구글 검색으로 찾는 중… (보통 20~30초)</div>');
   else if (st.err) parts.push(`<div class="bh err">${esc(st.err)}${st.detail ? `<div class="srcs" style="user-select:text;-webkit-user-select:text">자세히: ${esc(st.detail)}</div>` : ""}</div>`);
   else if (st.done) parts.push(`<div class="bh ok"><b>✨ 찾은 내용으로 채웠다</b> 저장 전에 한 번 확인해 주세요. AI가 틀릴 수 있다.${st.sources && st.sources.length ? `<div class="srcs">출처: ${st.sources.slice(0, 5).map(x => `<a href="${esc(x.uri)}" target="_blank" rel="noopener">${esc(x.title)}</a>`).join(" · ")}</div>` : ""}<div class="gse"></div></div>`);
   box.innerHTML = parts.join(""); S.bhints = h;
@@ -1392,7 +1430,7 @@ async function bottleFind() { const f = $("#bform"); if (!f) return; const q = f
     const ks = (j.keys || []).filter(k => k && normN(k) !== normN(q)); if (ks.length) { const cur = f.elements.keys.value.split(",").map(x => x.trim()).filter(Boolean); setF(f, "keys", [...new Set([...cur, ...ks])].join(", ")); }
     const S6 = ["round", "square", "tall", "squat", "tri", "wine", "mini", "jar", "ball", "deco", "korean"];
     if (j.look) bExt(f, { look: { s: S6.includes(j.look.s) ? j.look.s : "round", ...(hex(j.look.liq) ? { liq: hex(j.look.liq) } : {}), ...(hex(j.look.lab) ? { lab: hex(j.look.lab) } : {}) } });
-    modalDirty = true; S.bfind = { done: true, sources: r.sources, entry: r.entry };
+    modalDirty = true; S.bfind = { done: true, sources: r.sources, entry: r.entry }; setTimeout(bottleCocktails, 0);
   } catch (e) { const msg = String((e && e.message) || e), st = (msg.match(/\[(\d{3})[^\]]*\]/) || [])[1] || "", code = (msg.match(/\b([A-Z_]{8,})\b/) || [])[1] || "";
     const why = /aiplatform|Vertex AI/i.test(msg) && /SERVICE_DISABLED|has not been used|is disabled|PERMISSION_DENIED|403/i.test(msg) ? "Vertex AI 쪽이 아직 켜져 있지 않다. Firebase 콘솔 → AI Logic → 설정에서 Vertex AI Gemini API를 사용 설정해 주세요(켠 직후면 5~10분 기다리기)."
       : /SERVICE_DISABLED|has not been used|is disabled|API_DISABLED/i.test(msg) ? "AI 기능이 아직 켜지는 중이다. 켠 직후라면 5~10분 뒤 다시 해 보자."
@@ -1404,7 +1442,51 @@ async function bottleFind() { const f = $("#bform"); if (!f) return; const q = f
       : "찾지 못했다.";
     S.bfind = { err: why, detail: (st ? st + " " : "") + (code ? code + " · " : "") + msg.replace(/https?:\/\/\S+/g, "").slice(0, 260) }; }
   bhelpDraw(); }
-function fBottle({ id }) { setTimeout(bhelpDraw, 0);
+// ── 이 술로 만드는 칵테일: 기존 칵테일엔 재료로 넣고, 없는 건 새로 만든다 ──
+function bckDraw() { const box = $("#bckbox"); if (!box) return; const st = S.bck || {}, m = model();
+  if (st.busy) { box.innerHTML = '<div class="bh"><span class="spin"></span> 어울리는 칵테일을 찾는 중… (20~40초)</div>'; return; }
+  if (st.err) { box.innerHTML = `<div class="bh err">${esc(st.err)}</div>`; return; }
+  if (!st.ex && !st.nw) { box.innerHTML = `<p class="muted" style="font-size:13px;margin:4px 0 0">${HB_AI() ? "「칵테일 찾기」를 누르면 기존 칵테일 중 이 술을 쓸 수 있는 것과, 새로 넣을 만한 칵테일을 골라 준다. 정보 찾기를 하면 함께 찾는다." : ""}</p>`; return; }
+  const ex = (st.ex || []).map((x, i) => { const c = m.byC[x.id], l = c && c.ing[x.line]; if (!c || !l) return ""; const has = (l.req || []).some(g => g.includes(st.bid));
+    return `<label class="bcki"><input type="checkbox" data-bcke="${i}" ${x.on !== false ? "checked" : ""} ${has ? "disabled" : ""}><span><b>${esc(c.ko)}</b> <span class="muted">· '${esc(l.n)}' 자리에 ${has ? "이미 들어 있다" : "재료로 추가"}</span>${x.why ? `<small>${esc(x.why)}</small>` : ""}</span></label>`; }).join("");
+  const nw = (st.nw || []).map((c, i) => `<label class="bcki"><input type="checkbox" data-bckn="${i}" ${c.on !== false ? "checked" : ""}><span><b>${esc(c.ko)}</b> <span class="muted">${esc(c.en || "")} · 새 칵테일</span><small>${esc((c.ing || []).map(l => l.n + (l.a ? " " + l.a : "")).join(" · "))}</small></span></label>`).join("");
+  box.innerHTML = (ex ? `<div class="bckg"><div class="muted" style="font-size:12.5px">칵테일 북에 이미 있는 것 — 재료로 추가</div>${ex}</div>` : "") + (nw ? `<div class="bckg"><div class="muted" style="font-size:12.5px">칵테일 북에 없는 것 — 새로 추가</div>${nw}</div>` : "")
+    + (!ex && !nw ? '<p class="muted" style="font-size:13px">어울리는 칵테일을 찾지 못했다.</p>' : '<p class="muted" style="font-size:12px;margin:6px 0 0">체크한 것만 저장할 때 반영된다.</p>'); }
+async function bottleCocktails() { const f = $("#bform"); if (!f || !HB_AI()) return; const ko = f.elements.ko.value.trim(); if (!ko) return toast("술 이름을 먼저 적자");
+  const m = model(), bid = f.dataset.id || f.dataset.newid || (f.dataset.newid = uid("b")); S.bck = { busy: true, bid }; bckDraw();
+  // 기존 칵테일 목록(술이 들어가는 재료 줄만)
+  const lines = m.cocktails.map(c => { const ls = (c.ing || []).map((l, i) => (l.req || []).flat().some(id => m.byB[id]) ? `${i}:${l.n}` : null).filter(Boolean); return ls.length ? `${c.id}|${c.ko}|${ls.join(" / ")}` : null; }).filter(Boolean).join("\n");
+  const secs = Object.entries(S.base.sections || {}).map(([k, v]) => `${k}(${v.name})`).join(", ");
+  const prompt = `홈바 앱이다. 새로 들어온 술: "${ko.replace(/"/g, "")}" (${[f.elements.en.value, f.elements.type.value, f.elements.abv.value].filter(Boolean).join(", ").replace(/"/g, "")}).
+1) 아래 '기존 칵테일' 중에서 이 술을 그 재료 줄 대신(또는 같은 종류로) 넣어 만들 수 있는 것을 골라라. 이 술의 종류·맛이 그 자리의 술과 실제로 바꿔 쓸 수 있을 때만 고른다(예: 버번 자리에 다른 버번, 블렌디드 스카치 자리에 블렌디드 스카치). 억지로 고르지 마라. 최대 12개.
+2) 기존 목록에 없는 칵테일 중 이 술로 만드는 잘 알려진 칵테일을 최대 3개 구글 검색으로 확인해 레시피를 적어라. 기존 목록과 이름이 같거나 같은 칵테일이면 넣지 마라.
+JSON 하나만 출력:
+{"existing":[{"id":"기존 id","line":재료 줄 번호(숫자),"why":"한 줄 이유"}],
+ "new":[{"ko":"한국어 이름","en":"영문","sec":"${Object.keys(S.base.sections || {}).join(" | ")} 중 하나","base":"베이스 술 설명","tech":"빌드|셰이크|스터|블렌드 등","glass":"잔","garnish":"가니시","abv":"낮음|중간|높음","desc":"한국어 2~3문장, 유래와 맛, 담백한 설명체(~다)","ing":[{"n":"재료 이름(한국어, 이 술이면 술 이름 그대로)","a":"양(예: 45ml)","opt":false,"self":이 술이면 true}],"steps":["만드는 순서"]}]}
+섹션 뜻: ${secs}
+기존 칵테일(id|이름|줄번호:재료):
+${lines}`;
+  try { const r = await HB.ai.ask(prompt), mt = String(r.text || "").match(/\{[\s\S]*\}/); if (!mt) throw new Error("형식이 맞지 않는 답"); const j = JSON.parse(mt[0]);
+    const ex = (j.existing || []).filter(x => m.byC[x.id] && m.byC[x.id].ing && m.byC[x.id].ing[+x.line]).map(x => ({ id: x.id, line: +x.line, why: String(x.why || "").slice(0, 80) }));
+    const names = new Set(m.cocktails.flatMap(c => [normN(c.ko), normN(c.en)]).filter(Boolean));
+    const nw = (j.new || []).filter(c => c && c.ko && !names.has(normN(c.ko)) && !names.has(normN(c.en)) && (c.ing || []).length).slice(0, 3);
+    S.bck = { bid, ex: [...new Map(ex.map(x => [x.id, x])).values()], nw }; }
+  catch (e) { S.bck = { bid, err: "칵테일을 찾지 못했다: " + String((e && e.message) || e).slice(0, 120) }; }
+  modalDirty = true; bckDraw(); }
+// 저장할 때 체크한 칵테일 반영
+async function bckApply(bid, ko) { const st = S.bck; if (!st || st.bid !== bid) return; const m = model(); let nE = 0, nN = 0;
+  for (const x of st.ex || []) { if (x.on === false) continue; const c = m.byC[x.id]; if (!c) continue; const ing = (c.ing || []).map(l => ({ ...l, req: (l.req || []).map(g => [...g]) })), l = ing[x.line]; if (!l) continue;
+    if (l.req.some(g => g.includes(bid))) continue;
+    if (!l.req.length) l.req = [[bid]]; else { const g = l.req.find(g => g.some(id => m.byB[id])) || l.req[0]; g.push(bid); }
+    if (await saveItem("cocktails", { ...c, ing })) nE++; }
+  for (const c of st.nw || []) { if (c.on === false) continue; const ing = [];
+    for (const l of c.ing || []) { const n = String(l.n || "").trim(); if (!n) continue; let req = l.self || normN(n) === normN(ko) ? [[bid]] : parseLine(n).req;
+      if (!req.length && !/^(얼음|뜨거운 물|물)$/.test(n)) { const nid = uid("i"); if (await put(`ingredients/${nid}`, { name: n, cat: "pantry", easy: true, owned: false, keys: [n], desc: "" })) req = [[nid]]; }
+      ing.push({ n, a: String(l.a || ""), opt: !!l.opt || /선택/.test(n), req }); }
+    const id = uid("u"), sec = (S.base.sections || {})[c.sec] ? c.sec : "simple";
+    if (await saveItem("cocktails", { id, ko: c.ko, en: c.en || "", sec, base: c.base || ko, tech: c.tech || "", abv: c.abv || "", desc: c.desc || "", ing, steps: (c.steps || []).map(String), glass: c.glass || "", garnish: c.garnish || "", extra: "", sub: "", food: "", src: "mine" })) nN++; }
+  S.bck = null; if (nE || nN) toast(`칵테일 반영: 재료 추가 ${nE}개 · 새 칵테일 ${nN}개`); }
+function fBottle({ id }) { setTimeout(() => { bhelpDraw(); bckDraw(); }, 0);
   const m = model(), b = id ? m.byB[id] : { ko: "", en: "", cat: "whisky", type: "", origin: "", abv: "", desc: "", taste: ["", "", ""], serve: "", owned: true, level: "" };
   if (!b) return null; const t = b.taste || ["", "", ""];
   return `<h2 style="font-size:26px;margin-bottom:14px">${id ? "술 정보 수정" : "새 술 추가"}</h2><form class="form" id="bform" data-id="${esc(id || "")}">
@@ -1415,6 +1497,7 @@ function fBottle({ id }) { setTimeout(bhelpDraw, 0);
     <div class="f2"><label>향<input name="t0" value="${esc(t[0])}"></label><label>맛<input name="t1" value="${esc(t[1])}"></label><label>여운<input name="t2" value="${esc(t[2])}"></label></div>
     <div class="f2"><label>즐기는 법<input name="serve" value="${esc(b.serve)}"></label><label>남은 양<select name="level">${["", "가득", "많이", "반", "조금", "거의 없음"].map(v => `<option ${v === (b.level || "") ? "selected" : ""} value="${v}">${v || "기록 안 함"}</option>`).join("")}</select></label><label style="display:flex;align-items:center;gap:8px;margin-top:22px"><input type="checkbox" name="owned" ${b.owned !== false ? "checked" : ""} style="width:22px;min-height:0;height:22px"> 보유 중</label></div>
     <label>칵테일 재료 매칭 키워드 (쉼표로 구분)<input name="keys" value="${esc((b.keys || []).filter(k => k !== b.ko).join(", "))}" placeholder="예: 바카디, 화이트 럼"></label>
+    <div class="bck"><div class="bckh"><b>🍸 이 술로 만드는 칵테일</b>${HB_AI() ? '<button class="btn sm" type="button" data-bckfind>칵테일 찾기</button>' : ""}</div><div id="bckbox"></div></div>
     <div class="chips"><button class="btn pri" type="submit">저장</button><button class="btn" type="button" data-cancel>취소</button></div></form>`;
 }
 function fIng({ id }) {
@@ -1556,13 +1639,13 @@ async function onSubmit(e) {
     if (!item.ko) return toast("이름을 입력하자");
     if (await saveItem("cocktails", item)) { toast("저장했다"); S.modal.pop(); if (!f.dataset.id) S.modal.push({ kind: "c", id }); modalDirty = false; drawModal(); }
   } else if (f.id === "bform") {
-    const id = f.dataset.id || uid("b"); const old = f.dataset.id ? m.byB[id] : null;
+    const id = f.dataset.id || f.dataset.newid || uid("b"); const old = f.dataset.id ? m.byB[id] : null;
     const ko = v("ko"); if (!ko) return toast("이름을 입력하자");
     const keys = [...new Set([ko, ...v("keys").split(",").map(s => s.trim()).filter(Boolean)])];
     const ext = f.dataset.ext ? JSON.parse(f.dataset.ext) : {};   // 정보 찾기로 얻은 병 모양·색, 예시 병 사진
     const item = { ...(old || { img: "" }), id, ko, en: v("en"), cat: v("cat"), type: v("type"), origin: v("origin"), abv: v("abv"), desc: v("desc"), taste: [v("t0"), v("t1"), v("t2")], serve: v("serve"), level: v("level"), owned: f.elements.owned.checked, keys,
       ...(ext.look ? { look: { ...((old && old.look) || {}), ...ext.look } } : {}), ...(ext.cut && !(old && old.cut) ? { cut: ext.cut } : {}) };
-    if (await saveItem("bottles", item)) { toast("저장했다"); S.modal.pop(); if (!f.dataset.id) S.modal.push({ kind: "b", id }); modalDirty = false; drawModal(); }
+    if (await saveItem("bottles", item)) { toast("저장했다"); await bckApply(id, ko); S.modal.pop(); if (!f.dataset.id) S.modal.push({ kind: "b", id }); modalDirty = false; drawModal(); }
   } else if (f.id === "iform") {
     const id = f.dataset.id || uid("i"); const old = f.dataset.id ? m.byI[id] : null;
     const name = v("name"); if (!name) return toast("이름을 입력하자");
@@ -1612,6 +1695,7 @@ document.addEventListener("change", e => {
   const t = e.target; if (t.checked && t.name === "pr") { const f = t.form, n = f.querySelectorAll("[name=pr]:checked").length;
     if (n > MAXREQ) { t.checked = false; toast(`칵테일은 ${MAXREQ}개까지만 요청할 수 있다`); return; } }
   if (t.type === "checkbox" && t.closest(".pick")) pickNow(t.closest(".pick").id);
+  if (S.bck && (t.dataset.bcke !== undefined || t.dataset.bckn !== undefined)) { const it = t.dataset.bcke !== undefined ? S.bck.ex[+t.dataset.bcke] : S.bck.nw[+t.dataset.bckn]; if (it) it.on = t.checked; }
   if (["csec", "csort"].includes(e.target.id)) { if (e.target.id === "csec") S.f.csec = e.target.value; render(); } });
 $("#mclose").onclick = closeM; $("#mback").onclick = backM;
 $("#ov").addEventListener("click", e => { if (e.target.id === "ov") closeM(); });
@@ -1691,6 +1775,7 @@ document.addEventListener("click", async e => {
   if (d.askreg) { S.modal = [{ kind: "cform", id: null, preset: d.askreg }]; modalDirty = false; drawModal(); $("#ov").classList.add("on"); return; }
   if (d.oc) return openOrPush("c", d.oc);
   if (d.bfind !== undefined) return bottleFind();
+  if (d.bckfind !== undefined) return bottleCocktails();
   if (d.bex !== undefined) { const f = $("#bform"), x = S.bhints && S.bhints.ex[+d.bex]; if (!f || !x) return; setF(f, "ko", x.ko); setF(f, "en", x.en); f.elements.cat.value = G2C[x.cid] || f.elements.cat.value; if (!f.elements.type.value) setF(f, "type", x.st);
     const ph = ((S.meta || {}).gphotos || {})[x.key]; if (ph) bExt(f, { cut: ph }); modalDirty = true; toast(ph ? "이름·종류와 사진을 채웠다" : "이름과 종류를 채웠다"); bhelpDraw(); if (HB_AI()) bottleFind(); return; }
   if (d.ob) return openOrPush("b", d.ob);
@@ -1712,7 +1797,7 @@ document.addEventListener("click", async e => {
   if (d.pushon !== undefined) { const r = await HB.push.enable(); toast(r === "on" ? "이 기기에서 휴대폰 알림을 켰다!" : r === "denied" ? "알림이 차단됐다. 브라우저 설정에서 허용해 주세요." : "알림을 켜지 못했다: " + r); drawModal(); return; }
   if (d.pushoff !== undefined) { await HB.push.disable(); toast("이 기기의 휴대폰 알림을 껐다"); drawModal(); return; }
   if (!S.admin && (d.act && d.act !== "newSession" && d.act !== "me" || d.tog || d.made || d.cedit || d.bedit || d.cphoto || d.bphoto || d.cdel || d.bdel || d.bcut || d.bcutdel || d.bown || d.idel || d.oi || d.restore)) return toast("관리자만 할 수 있다");
-  if (d.act === "newBottle") { S.bfind = null; return openM("bform", null); }
+  if (d.act === "newBottle") { S.bfind = null; S.bck = null; return openM("bform", null); }
   if (d.act === "newCocktail") return openM("cform", null);
   if (d.act === "me") return openM("join", "edit");
   if (d.act === "invite") { S.ivurl = S.ivtok = null; return openM("invite", null); }
@@ -1787,7 +1872,7 @@ document.addEventListener("click", async e => {
   if (d.rdel) return ask("이 후기를 삭제할까?", async () => { if (await del(`reviews/${d.rdel}`)) { toast("삭제했다"); S.modal.pop(); } });
   if (d.made) { const [id, k] = d.made.split("|"); const n = Math.max(0, (S.made[id]?.n || 0) + Number(k)); if (await put(`made/${id}`, { n, last: k > 0 ? today() : S.made[id]?.last || "" })) toast(k > 0 ? `${n}번째 한 잔!` : "한 번 뺐다"); return; }
   if (d.cedit) { S.modal.push({ kind: "cform", id: d.cedit }); modalDirty = false; return drawModal(); }
-  if (d.bedit) { S.bfind = null; S.modal.push({ kind: "bform", id: d.bedit }); modalDirty = false; return drawModal(); }
+  if (d.bedit) { S.bfind = null; S.bck = null; S.modal.push({ kind: "bform", id: d.bedit }); modalDirty = false; return drawModal(); }
   if (d.cphoto || d.bphoto) { const k = d.cphoto ? "cocktails" : "bottles", id = d.cphoto || d.bphoto; const m = model(), o = (k === "cocktails" ? m.byC : m.byB)[id]; const aid = await uploadPhoto(); if (aid && (await saveItem(k, { ...o, photo: aid }))) toast("사진을 저장했다"); return; }
   if (d.cphotodel || d.bphotodel) { const k = d.cphotodel ? "cocktails" : "bottles", id = d.cphotodel || d.bphotodel; const m = model(), o = { ...(k === "cocktails" ? m.byC : m.byB)[id] }; delete o.photo; if (await saveItem(k, o)) toast("사진을 뺐다"); return; }
   if (d.bown) { const b = model().byB[d.bown]; if (await saveItem("bottles", { ...b, owned: b.owned === false })) toast(b.owned === false ? "다시 보유로 표시" : "다 마신 병으로 표시 — 칵테일 가능 여부에 반영된다"); return; }
