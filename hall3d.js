@@ -118,7 +118,7 @@ const H3 = (() => {
   };
   // ── 장면 ──
   let S = null;
-  const CFG = { fov: 38 * Math.PI / 180, BH: .30, SLOT: .118, D: .46, GAP: .55, MAXPER: 12 };
+  const CFG = { get fov() { const a = W / H, k = a >= 1 ? 1 : Math.max(.6, .4 + .6 * a); return 2 * Math.atan(Math.tan(19 * Math.PI / 180) * k); }, BH: .30, SLOT: .118, D: .46, GAP: .55, MAXPER: 12 };
   const cam = { p: [0, 1.3, 6], t: [0, 1.2, 0], tw: null };
   const C = (r, g, b, s) => [r, g, b, s == null ? .3 : s];
   const rnd = () => Math.random() * 4;
@@ -293,8 +293,8 @@ const H3 = (() => {
       s.onload = res; s.onerror = () => { window.__b3load = null; rej(new Error("엔진을 불러오지 못했다")); }; document.head.appendChild(s); })); }
   function setup(root) { if (R3) return; L = window.B3Engine.lib; T = L.THREE; const mob = MOB();
     const renderer = new T.WebGLRenderer({ canvas: cv, antialias: false, alpha: false, powerPreference: "high-performance", stencil: false });
-    renderer.outputColorSpace = T.SRGBColorSpace; renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
-    renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; L.RectAreaLightUniformsLib.init();
+    renderer.outputColorSpace = T.SRGBColorSpace; renderer.toneMapping = T.NeutralToneMapping; renderer.toneMappingExposure = .8;
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false; L.RectAreaLightUniformsLib.init();
     const scene = new T.Scene(); scene.background = new T.Color(0x0b0a09); const camera = new T.PerspectiveCamera(38, 1, .05, 60);
     const comp = new L.EffectComposer(renderer, new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: mob ? 2 : 4 })); comp.addPass(new L.RenderPass(scene, camera));
     let gtao = null; if (!mob) { gtao = new L.GTAOPass(scene, camera, 256, 256); gtao.updateGtaoMaterial({ radius: .25, distanceExponent: 1.4, thickness: 1, scale: 1, samples: 12 }); gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 }); gtao.blendIntensity = .8; comp.addPass(gtao); }
@@ -315,22 +315,22 @@ const H3 = (() => {
     const t = await Promise.all(names.map(([n, s2]) => ld(n, s2))); PH = { wd: t[0], wn: t[1], wa: t[2], pd: t[3], pn: t[4], pa: t[5], pln: t[6], od: t[7], on: t[8], pld: t[9] }; return PH; }
   function mats() { if (R3.M) return R3.M; const V2 = (a, b) => new T.Vector2(a, b);
     const M2 = {
-      wood: new T.MeshPhysicalMaterial({ map: PH.wd, normalMap: PH.wn, roughnessMap: PH.wa, vertexColors: true, color: new T.Color(.62, .5, .42), roughness: 1, clearcoat: .3, clearcoatRoughness: .25, envMapIntensity: .8, normalScale: V2(.5, .5) }),
-      flute: new T.MeshPhysicalMaterial({ map: TX.flutes, bumpMap: TX.flutes, bumpScale: 2, vertexColors: true, color: new T.Color(.75, .62, .52), roughness: .75, clearcoat: .15, envMapIntensity: .5 }),
+      wood: new T.MeshPhysicalMaterial({ map: PH.wd, normalMap: PH.wn, roughnessMap: PH.wa, vertexColors: true, color: new T.Color(.62, .5, .42), roughness: 1, clearcoat: .12, clearcoatRoughness: .4, envMapIntensity: .12, normalScale: V2(.5, .5) }),
+      flute: new T.MeshPhysicalMaterial({ map: TX.flutes, bumpMap: TX.flutes, bumpScale: 2, vertexColors: true, color: new T.Color(.75, .62, .52), roughness: .75, clearcoat: .15, envMapIntensity: .15 }),
       bronze: new T.MeshStandardMaterial({ vertexColors: false, color: 0x3a2a1c, metalness: 1, roughness: .38, roughnessMap: TX.brushed, envMapIntensity: 1.2 }),
       brass: new T.MeshStandardMaterial({ color: 0xc89a55, metalness: 1, roughness: .3, roughnessMap: TX.brushed, envMapIntensity: 1.4 }),
       black: new T.MeshStandardMaterial({ color: 0x0c0b0a, roughness: .55, metalness: .3 }),
-      lacq: new T.MeshPhysicalMaterial({ map: TX.lacq, vertexColors: true, color: new T.Color(.85, .8, .8), roughness: .35, clearcoat: 1, clearcoatRoughness: .08, envMapIntensity: .45 }),
+      lacq: new T.MeshPhysicalMaterial({ map: TX.lacq, vertexColors: true, color: new T.Color(.85, .8, .8), roughness: .35, clearcoat: .6, clearcoatRoughness: .15, envMapIntensity: .2 }),
       plain: new T.MeshStandardMaterial({ vertexColors: true, roughness: .7 }),
       floor: new T.MeshPhysicalMaterial({ map: PH.pd, normalMap: PH.pn, roughnessMap: PH.pa, color: new T.Color(.42, .36, .31), roughness: .8, specularIntensity: .15, envMapIntensity: .35 }),
       wall: new T.MeshStandardMaterial({ color: 0x4a4440, roughness: .95, normalMap: PH.pln, normalScale: V2(.25, .25), envMapIntensity: .2 }),
       glass: new T.MeshPhysicalMaterial({ color: 0xffffff, roughness: .03, metalness: 0, transparent: true, opacity: .12, envMapIntensity: 1.6, depthWrite: false, side: T.DoubleSide }),
       lattice: new T.MeshStandardMaterial({ map: TX.lattice, emissive: new T.Color(1, .82, .6), emissiveMap: TX.lattice, emissiveIntensity: 0, roughness: .9, side: T.DoubleSide }),
       drawers: new T.MeshPhysicalMaterial({ map: TX.drawers, roughness: .35, clearcoat: 1, clearcoatRoughness: .08 }), lowdoors: new T.MeshPhysicalMaterial({ map: TX.lowdoors, roughness: .35, clearcoat: 1, clearcoatRoughness: .08 }),
-      blob: new T.MeshBasicMaterial({ map: TX.blob, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }) };
+      blob: new T.MeshBasicMaterial({ color: 0x000000, map: TX.blob, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }) };
     return (R3.M = M2); }
   // 방·술장 메시와 빛을 세운다(병은 따로 들어온다)
-  function assemble(mob) { const Mt = mats(), root = S.root, add = (geo, mat, cast = true) => { if (!geo) return null; const m = new T.Mesh(geo, mat); m.castShadow = cast; m.receiveShadow = true; root.add(m); return m; };
+  function assemble(mob) { S.shDirty = true; const Mt = mats(), root = S.root, add = (geo, mat, cast = true) => { if (!geo) return null; const m = new T.Mesh(geo, mat); m.castShadow = cast; m.receiveShadow = true; root.add(m); return m; };
     for (const o of S.opaque) { const mk = o.tex === TX.drawers ? "drawers" : o.tex === TX.lowdoors ? "lowdoors" : o.tex === TX.floor ? "floor" : o.tex === TX.plaster ? "wall" : Object.keys(MAT).find(k => MAT[k] === o.mat) || "plain";
       add(o.geo, Mt[mk] || Mt.plain, !["floor", "wall"].includes(mk)); }
     for (const k of S.keys) { const c = S.cabs[k];
@@ -340,14 +340,19 @@ const H3 = (() => {
       const [a0, y0, z0, a1, y1] = c.led, ra = new T.RectAreaLight(0xffd8b0, 0, a1 - a0 - .02, y1 - y0 - .02); ra.position.set((a0 + a1) / 2, (y0 + y1) / 2, -.03); ra.lookAt((a0 + a1) / 2, (y0 + y1) / 2, -1); root.add(ra); c.ra = ra;
       // 천장 스포트: 술장 정면 위에서
       const cx = (c.x0 + c.x1) / 2, sp = new T.SpotLight(0xffd9b0, 0, 0, .36, .8, 2); sp.position.set(cx, c.h + 1.6, 1.1); sp.target.position.set(cx, c.h * .5, -.3);
-      if (!mob) { sp.castShadow = true; sp.shadow.mapSize.set(1024, 1024); sp.shadow.bias = -.0004; sp.shadow.normalBias = .02; sp.shadow.radius = 4; }
+      sp.castShadow = true; sp.shadow.mapSize.set(mob ? 512 : 1024, mob ? 512 : 1024); sp.shadow.bias = -.0004; sp.shadow.normalBias = .02; sp.shadow.radius = 4;
       root.add(sp, sp.target); c.sp = sp;
       for (const d of c.doors) { const g = new T.Group(); g.position.set(d.hinge[0], 0, 0); root.add(g); d.g = g;
         const put = (geo, mat) => { if (!geo) return; const m = new T.Mesh(geo, mat); m.castShadow = mat !== Mt.glass; m.receiveShadow = true; g.add(m); };
         if (d.kor) { put(d.frame, Mt.lattice); put(d.rim, Mt.lacq); put(d.hw, Mt.brass); } else { put(d.frame, Mt.bronze); put(d.hw, Mt.brass); put(d.glass, Mt.glass); } } }
   }
-  function addBottle(b) { if (!S || !b || b.mesh) return; const m = new T.MeshPhysicalMaterial({ map: b.tex, alphaTest: .35, roughness: .32, clearcoat: .35, clearcoatRoughness: .12, envMapIntensity: .3, emissive: new T.Color(1, .9, .78), emissiveMap: b.tex, emissiveIntensity: .1 });
-    const me = new T.Mesh(b.geo, m); me.castShadow = me.receiveShadow = true; S.root.add(me); b.mesh = me;
+  // 병: 사진 색을 그대로 살린다. 둥근 옆면만 살짝 어둡게, 위 LED의 작은 반짝임만 더한다(유리 반사 줄무늬 없음)
+  let BSH = null;
+  function addBottle(b) { if (!S || !b || b.mesh) return;
+    if (!BSH) BSH = { vertexShader: "varying vec3 vN; varying vec3 vP; varying vec2 vUv; void main(){ vec4 w = modelMatrix * vec4(position,1.); vP = w.xyz; vN = mat3(modelMatrix) * normal; vUv = uv; gl_Position = projectionMatrix * viewMatrix * w; }",
+      fragmentShader: "uniform sampler2D map; uniform float lit; varying vec3 vN; varying vec3 vP; varying vec2 vUv; void main(){ vec4 tx = texture2D(map, vUv); if (tx.a < .35) discard; vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n; vec3 v = normalize(cameraPosition - vP); float nv = max(dot(n, v), 0.); vec3 c = tx.rgb * mix(.72, 1., pow(nv, .6)) * mix(.55, 1., lit); vec3 hh = normalize(normalize(vec3(0., .85, .55)) + v); c += vec3(1., .96, .9) * pow(max(dot(n, hh), 0.), 90.) * .12 * lit; gl_FragColor = vec4(c, 1.); }" };
+    const m = new T.ShaderMaterial({ uniforms: { map: { value: b.tex }, lit: { value: 1 } }, vertexShader: BSH.vertexShader, fragmentShader: BSH.fragmentShader }); m.userData.own = true;
+    const me = new T.Mesh(b.geo, m); me.castShadow = true; S.root.add(me); b.mesh = me; S.shDirty = true;
     const bl = new T.Mesh(new T.PlaneGeometry(1, 1), R3.M.blob.clone()); bl.material.opacity = .55; bl.rotation.x = -Math.PI / 2; S.root.add(bl); b.blob = bl; }
   let VP = M.I; const DBG = { ra: 1, sp: 1 };
   function render(now) {
@@ -357,26 +362,27 @@ const H3 = (() => {
       for (let i = 0; i < 3; i++) { cam.p[i] = t.a.p[i] + (t.b.p[i] - t.a.p[i]) * e; cam.t[i] = t.a.t[i] + (t.b.t[i] - t.a.t[i]) * e; }
       if (p >= 1) { cam.tw = null; t.done && t.done(); } else more = true; }
     for (const k of S.keys) { const c = S.cabs[k], target = c.open ? (c.kor ? 1.75 : 1.8) : 0;
-      for (const d of c.doors) { const v = d.ang + (target - d.ang) * .085; d.ang = Math.abs(target - v) < .002 ? target : v; if (d.ang !== target) more = true; }
+      for (const d of c.doors) { const v = d.ang + (target - d.ang) * .085; d.ang = Math.abs(target - v) < .002 ? target : v; if (d.ang !== target) more = S.shDirty = true; }
       const lt = S.ledT[k], lv = S.led[k] + (lt - S.led[k]) * .12; S.led[k] = Math.abs(lt - lv) < .005 ? lt : lv; if (S.led[k] !== lt) more = true; }
     // 병 옮기기: 목표 자리로 미끄러지듯
     const dt = Math.min(.1, (now - (S.lastT || now)) / 1000) || .016; S.lastT = now;
     for (const id in S.bottles) { const b = S.bottles[id], f = 1 - Math.exp(-dt * (S.drag === id ? 40 : 13)); let mv = false;
       for (let i = 0; i < 3; i++) { const d = b.tgt[i] - b.pos[i]; if (Math.abs(d) > .0005) { b.pos[i] += d * f; mv = true; } else b.pos[i] = b.tgt[i]; }
       const lt = S.drag === id ? 1 : 0; if (Math.abs(lt - b.lift) > .01) { b.lift += (lt - b.lift) * Math.min(1, f * 1.3); mv = true; } else b.lift = lt;
-      if (mv) more = true; }
+      if (mv) more = S.shDirty = true; }
     if (onFrame) onFrame();
     VP = M.mul(M.persp(CFG.fov, W / H, .05, 60), M.look(cam.p, cam.t, [0, 1, 0]));
     const c3 = R3.camera; c3.fov = CFG.fov * 180 / Math.PI; c3.aspect = W / H; c3.updateProjectionMatrix(); c3.position.set(cam.p[0], cam.p[1], cam.p[2]); c3.lookAt(cam.t[0], cam.t[1], cam.t[2]);
     // 불빛: 고른 술장만 선반 LED가 켜지고 위 스포트가 세진다
     for (const k of S.keys) { const c = S.cabs[k], l = S.led[k] || 0;
-      if (c.ledMat) c.ledMat.color.setRGB(1, .86, .66).multiplyScalar(.12 + l * 2.4);
-      if (c.ra) c.ra.intensity = DBG.ra * l * (c.kor ? 1.6 : 2.2); if (c.sp) c.sp.intensity = DBG.sp * (5 + 12 * l);
+      if (c.ledMat) c.ledMat.color.setRGB(1, .86, .66).multiplyScalar(.05 + l * .5);
+      if (c.ra) c.ra.intensity = DBG.ra * l * (c.kor ? .7 : 1); if (c.sp) c.sp.intensity = DBG.sp * (5 + 12 * l);
       for (const d of c.doors) if (d.g) d.g.rotation.y = d.sign < 0 ? -d.ang : d.ang; }
     for (const o of S.signs) { const l = S.led[o.key] || 0; o.face.emissiveIntensity = .12 + .55 * l; o.halo.opacity = .18 + .5 * l; }
     for (const id in S.bottles) { const b = S.bottles[id], hid = S.hide.has(id); if (!b.mesh) continue; const l = S.led[b.cab] || 0;
-      b.mesh.visible = !hid; b.mesh.position.set(b.pos[0], b.pos[1], b.pos[2] + b.lift * .1); b.mesh.material.emissiveIntensity = .02 + .1 * Math.min(1, l + b.lift * .3);
+      b.mesh.visible = !hid; b.mesh.position.set(b.pos[0], b.pos[1], b.pos[2] + b.lift * .1); b.mesh.material.uniforms.lit.value = Math.min(1, l + b.lift * .3);
       const fl = 1 - b.lift; b.blob.visible = !hid && fl > .05; b.blob.position.set(b.pos[0], b.tgt[1] + .0012, b.tgt[2]); b.blob.scale.setScalar(b.rad * 3.1); b.blob.material.opacity = .62 * fl * Math.max(.35, l); }
+    if (S.shDirty || S.hide.size !== S.hideN) { R3.renderer.shadowMap.needsUpdate = true; S.shDirty = false; S.hideN = S.hide.size; }
     R3.comp.render();
     if (!more) S.lastT = 0;
     if (more || dirty) { dirty = false; if (more) kick(); }
@@ -389,7 +395,7 @@ const H3 = (() => {
     const t = Math.tan(CFG.fov / 2), rw = rect[2] - rect[0], rh = rect[3] - rect[1];
     const dh = (rh / 2) / t * (H / ah), dw = (rw / 2) / (t * W / H) * (W / aw), d = Math.max(dh, dw) * (extra || 1);
     const wpp = 2 * d * t / H, ox = ((left - right) / 2) * wpp, oy = ((bot - top) / 2) * wpp;
-    const cx = (rect[0] + rect[2]) / 2 - ox, cy = (rect[1] + rect[3]) / 2 - oy, ey = cy + d * .1;
+    const cx = (rect[0] + rect[2]) / 2 - ox, cy = (rect[1] + rect[3]) / 2 - oy, ey = cy + d * (W / H < 1 ? .03 : .1);
     return { p: [cx, ey, zf + d], t: [cx, cy, zf] }; }
   // ── 고르기(레이캐스트) ──
   function ray(cx, cy) { const r = cv.getBoundingClientRect(), nx = ((cx - r.left) / r.width) * 2 - 1, ny = -(((cy - r.top) / r.height) * 2 - 1);
@@ -428,7 +434,7 @@ const H3 = (() => {
     resize(); new ResizeObserver(resize).observe(cv); return true; }
   // 화소 수 상한: 큰 휴대폰 화면(폴드 펼침)에서도 버벅이지 않게
   function resize() { if (!cv) return; const r = cv.getBoundingClientRect(); if (!r.width) return; W = r.width; H = r.height; const mob = MOB();
-    dpr = Math.max(.7, Math.min(devicePixelRatio || 1, mob ? 1.5 : 2, Math.sqrt((mob ? 1.0e6 : 3.0e6) / (W * H))));
+    dpr = Math.max(.7, Math.min(devicePixelRatio || 1, mob ? 1.5 : 2, Math.sqrt((mob ? 1.8e6 : 3.0e6) / (W * H))));
     if (R3) { R3.renderer.setPixelRatio(dpr); R3.renderer.setSize(W, H, false); R3.comp.setPixelRatio(dpr); R3.comp.setSize(W, H); } dirty = true; kick(); }
   function setOpen(key) { if (!S) return; S.keys.forEach(k => { S.cabs[k].open = k === key; S.ledT[k] = k === key ? 1 : .04; }); kick(); }
   // 명판의 병 수만 다시 쓰기
