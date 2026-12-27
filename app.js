@@ -1115,7 +1115,34 @@ function rBar() {
 }
 // 벽에 붙일 네온 달력(첨부 그림처럼: 하늘색 관 테두리 + 고리, 분홍 글씨)
 const CALG = { x0: 92, x1: 932, top: 470, bot: 960, hy: 300 };
-function calCanvas(y, mo, kinds, td, sel) { const W = 1024, c = document.createElement("canvas"); c.width = W; c.height = W; const x = c.getContext("2d");
+// 모던 바: 액자 속 종이 달력(아이보리 종이 · 먹색 글자 · 놋쇠 점). 칸 위치(CALG)는 네온과 같아서 누르는 자리도 같다.
+function calCanvasModern(y, mo, kinds, td, sel) { const W = 1024, c = document.createElement("canvas"); c.width = W; c.height = W; const x = c.getContext("2d");
+  const F = '"Pretendard Variable", Pretendard, "Noto Sans KR", sans-serif', INK = "#2b2621", GOLD = "#a87b3a", SAGE = "#4f6650";
+  x.fillStyle = "#f1ebdf"; x.fillRect(0, 0, W, W);
+  for (let i = 0; i < 9000; i++) { x.fillStyle = `rgba(${Math.random() < .5 ? "90,70,40" : "255,255,255"},${Math.random() * .05})`; x.fillRect(Math.random() * W, Math.random() * W, 1.5, 1.5); }   // 종이 결
+  x.textAlign = "center"; x.textBaseline = "middle";
+  x.fillStyle = GOLD; x.font = `600 26px ${F}`; x.letterSpacing = "10px"; x.fillText("술 가져와!", 512, 150);
+  x.fillStyle = INK; x.font = `300 104px ${F}`; x.letterSpacing = "6px"; x.fillText(`${y}. ${String(mo + 1).padStart(2, "0")}`, 512, 262); x.letterSpacing = "0px";
+  x.strokeStyle = INK; x.lineWidth = 4; x.lineCap = x.lineJoin = "round";
+  for (const [ax, d] of [[150, -1], [874, 1]]) { x.beginPath(); x.moveTo(ax - d * 12, 240); x.lineTo(ax + d * 12, 268); x.lineTo(ax - d * 12, 296); x.stroke(); }
+  x.strokeStyle = "rgba(43,38,33,.25)"; x.lineWidth = 2; x.beginPath(); x.moveTo(100, CALG.hy + 60); x.lineTo(924, CALG.hy + 60); x.stroke();
+  const cw = (CALG.x1 - CALG.x0) / 7; x.font = `600 30px ${F}`;
+  [...DOW].forEach((d, i) => { x.fillStyle = i === 0 ? "#a3472f" : "rgba(43,38,33,.55)"; x.fillText(d, CALG.x0 + cw * (i + .5), 415); });
+  const start = new Date(y, mo, 1).getDay(), days = new Date(y, mo + 1, 0).getDate(), rows = Math.ceil((start + days) / 7), ch = (CALG.bot - CALG.top) / rows;
+  for (let dn = 1; dn <= days; dn++) { const i = start + dn - 1, cx = CALG.x0 + cw * (i % 7 + .5), cy = CALG.top + ch * (Math.floor(i / 7) + .5), ds = ymd(new Date(y, mo, dn)), k = kinds[ds];
+    if (ds === sel) { x.fillStyle = "rgba(168,123,58,.14)"; x.beginPath(); x.roundRect(cx - cw / 2 + 8, cy - ch / 2 + 6, cw - 16, ch - 12, 12); x.fill(); }
+    const host = k && k.has("host"), ask = k && k.has("ask");
+    if (host) { x.fillStyle = GOLD; x.beginPath(); x.arc(cx, cy, 34, 0, 7); x.fill(); }
+    else if (ask) { x.strokeStyle = SAGE; x.lineWidth = 4; x.beginPath(); x.arc(cx, cy, 33, 0, 7); x.stroke(); }
+    if (host && ask) { x.fillStyle = SAGE; x.beginPath(); x.arc(cx, cy + 46, 6, 0, 7); x.fill(); }
+    if (ds === td && !host) { x.strokeStyle = INK; x.lineWidth = 2; x.setLineDash([5, 6]); x.beginPath(); x.arc(cx, cy, 38, 0, 7); x.stroke(); x.setLineDash([]); }
+    x.font = `${host || ask ? 600 : 400} 46px ${F}`; x.fillStyle = host ? "#fbf6ec" : ask ? SAGE : i % 7 === 0 ? "#a3472f" : INK; x.fillText(dn, cx, cy + 2); }
+  x.font = `500 24px ${F}`; x.textAlign = "left";
+  x.fillStyle = GOLD; x.beginPath(); x.arc(330, 992, 9, 0, 7); x.fill(); x.fillStyle = INK; x.fillText("이리 오시오!", 348, 993);
+  x.strokeStyle = SAGE; x.lineWidth = 3; x.beginPath(); x.arc(560, 992, 9, 0, 7); x.stroke(); x.fillStyle = INK; x.fillText("술 가져와!", 578, 993);
+  c.layout = { start, days, rows, cw, ch }; return c; }
+function calCanvas(y, mo, kinds, td, sel) { if (typeof barStyle === "function" && barStyle() === "modern") return calCanvasModern(y, mo, kinds, td, sel);
+  const W = 1024, c = document.createElement("canvas"); c.width = W; c.height = W; const x = c.getContext("2d");
   const F = '"Pretendard Variable", Pretendard, "Noto Sans KR", sans-serif', CY = "#57e4ff", PK = "#ff5fb4";
   const glow = (col, fn, w) => { x.save(); x.strokeStyle = col; x.fillStyle = col; x.shadowColor = col; for (const [b, a] of [[34, .45], [14, .8], [4, 1]]) { x.shadowBlur = b; x.globalAlpha = a; fn(); } x.shadowBlur = 0; x.globalAlpha = .9; x.strokeStyle = x.fillStyle = "rgba(255,255,255,.85)"; x.lineWidth = Math.max(1.5, (w || 8) * .3); fn(true); x.restore(); };
   const rr = (X, Y, w, h, r) => { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath(); };
