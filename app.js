@@ -1117,30 +1117,28 @@ function rBar() {
 const CALG = { x0: 92, x1: 932, top: 470, bot: 960, hy: 300 };
 // 모던 바: 액자 속 종이 달력(아이보리 종이 · 먹색 글자 · 놋쇠 점). 칸 위치(CALG)는 네온과 같아서 누르는 자리도 같다.
 function calCanvasModern(y, mo, kinds, td, sel) { const W = 1024, c = document.createElement("canvas"); c.width = W; c.height = W; const x = c.getContext("2d");
-  const F = '"Pretendard Variable", Pretendard, "Noto Sans KR", sans-serif', INK = "#2b2621", GOLD = "#a87b3a", SAGE = "#4f6650";
-  x.fillStyle = "#f1ebdf"; x.fillRect(0, 0, W, W);
-  for (let i = 0; i < 9000; i++) { x.fillStyle = `rgba(${Math.random() < .5 ? "90,70,40" : "255,255,255"},${Math.random() * .05})`; x.fillRect(Math.random() * W, Math.random() * W, 1.5, 1.5); }   // 종이 결
+  const F = '"Pretendard Variable", Pretendard, "Noto Sans KR", sans-serif', INK = "#2b2621", GOLD = "#a8782e", SAGE = "#3f6a55", RED = "#a3472f";
+  const g = { x0: 96, x1: 928, top: 352, bot: 880 }, ay = [150, 260];   // 위·아래 여백을 같게(머리 90 ~ 범례 940)
+  x.fillStyle = "#f2ece0"; x.fillRect(0, 0, W, W);
+  for (let i = 0; i < 9000; i++) { x.fillStyle = `rgba(${Math.random() < .5 ? "90,70,40" : "255,255,255"},${Math.random() * .05})`; x.fillRect(Math.random() * W, Math.random() * W, 1.5, 1.5); }
   x.textAlign = "center"; x.textBaseline = "middle";
-  x.fillStyle = GOLD; x.font = `600 26px ${F}`; x.letterSpacing = "10px"; x.fillText("술 가져와!", 512, 150);
-  x.fillStyle = INK; x.font = `300 104px ${F}`; x.letterSpacing = "6px"; x.fillText(`${y}. ${String(mo + 1).padStart(2, "0")}`, 512, 262); x.letterSpacing = "0px";
-  x.strokeStyle = INK; x.lineWidth = 4; x.lineCap = x.lineJoin = "round";
-  for (const [ax, d] of [[150, -1], [874, 1]]) { x.beginPath(); x.moveTo(ax - d * 12, 240); x.lineTo(ax + d * 12, 268); x.lineTo(ax - d * 12, 296); x.stroke(); }
-  x.strokeStyle = "rgba(43,38,33,.25)"; x.lineWidth = 2; x.beginPath(); x.moveTo(100, CALG.hy + 60); x.lineTo(924, CALG.hy + 60); x.stroke();
-  const cw = (CALG.x1 - CALG.x0) / 7; x.font = `600 30px ${F}`;
-  [...DOW].forEach((d, i) => { x.fillStyle = i === 0 ? "#a3472f" : "rgba(43,38,33,.55)"; x.fillText(d, CALG.x0 + cw * (i + .5), 415); });
-  const start = new Date(y, mo, 1).getDay(), days = new Date(y, mo + 1, 0).getDate(), rows = Math.ceil((start + days) / 7), ch = (CALG.bot - CALG.top) / rows;
-  for (let dn = 1; dn <= days; dn++) { const i = start + dn - 1, cx = CALG.x0 + cw * (i % 7 + .5), cy = CALG.top + ch * (Math.floor(i / 7) + .5), ds = ymd(new Date(y, mo, dn)), k = kinds[ds];
-    if (ds === sel) { x.fillStyle = "rgba(168,123,58,.14)"; x.beginPath(); x.roundRect(cx - cw / 2 + 8, cy - ch / 2 + 6, cw - 16, ch - 12, 12); x.fill(); }
-    const host = k && k.has("host"), ask = k && k.has("ask");
-    if (host) { x.fillStyle = GOLD; x.beginPath(); x.arc(cx, cy, 34, 0, 7); x.fill(); }
-    else if (ask) { x.strokeStyle = SAGE; x.lineWidth = 4; x.beginPath(); x.arc(cx, cy, 33, 0, 7); x.stroke(); }
-    if (host && ask) { x.fillStyle = SAGE; x.beginPath(); x.arc(cx, cy + 46, 6, 0, 7); x.fill(); }
-    if (ds === td && !host) { x.strokeStyle = INK; x.lineWidth = 2; x.setLineDash([5, 6]); x.beginPath(); x.arc(cx, cy, 38, 0, 7); x.stroke(); x.setLineDash([]); }
-    x.font = `${host || ask ? 600 : 400} 46px ${F}`; x.fillStyle = host ? "#fbf6ec" : ask ? SAGE : i % 7 === 0 ? "#a3472f" : INK; x.fillText(dn, cx, cy + 2); }
-  x.font = `500 24px ${F}`; x.textAlign = "left";
-  x.fillStyle = GOLD; x.beginPath(); x.arc(330, 992, 9, 0, 7); x.fill(); x.fillStyle = INK; x.fillText("이리 오시오!", 348, 993);
-  x.strokeStyle = SAGE; x.lineWidth = 3; x.beginPath(); x.arc(560, 992, 9, 0, 7); x.stroke(); x.fillStyle = INK; x.fillText("술 가져와!", 578, 993);
-  c.layout = { start, days, rows, cw, ch }; return c; }
+  x.fillStyle = GOLD; x.font = `600 28px ${F}`; x.letterSpacing = "12px"; x.fillText("술 가져와!", 518, 104);
+  x.fillStyle = INK; x.font = `300 108px ${F}`; x.letterSpacing = "6px"; x.fillText(`${y}. ${String(mo + 1).padStart(2, "0")}`, 515, 200); x.letterSpacing = "0px";
+  x.strokeStyle = INK; x.lineWidth = 5; x.lineCap = x.lineJoin = "round";
+  for (const [ax, d] of [[150, -1], [874, 1]]) { x.beginPath(); x.moveTo(ax - d * 13, 172); x.lineTo(ax + d * 13, 200); x.lineTo(ax - d * 13, 228); x.stroke(); }
+  x.strokeStyle = "rgba(43,38,33,.28)"; x.lineWidth = 2; x.beginPath(); x.moveTo(96, 262); x.lineTo(928, 262); x.stroke();
+  const cw = (g.x1 - g.x0) / 7; x.font = `600 32px ${F}`;
+  [...DOW].forEach((d, i) => { x.fillStyle = i === 0 ? RED : "rgba(43,38,33,.6)"; x.fillText(d, g.x0 + cw * (i + .5), 308); });
+  const start = new Date(y, mo, 1).getDay(), days = new Date(y, mo + 1, 0).getDate(), rows = Math.ceil((start + days) / 7), ch = (g.bot - g.top) / rows;
+  for (let dn = 1; dn <= days; dn++) { const i = start + dn - 1, cx = g.x0 + cw * (i % 7 + .5), cy = g.top + ch * (Math.floor(i / 7) + .5), ds = ymd(new Date(y, mo, dn)), k = kinds[ds];
+    const host = k && k.has("host"), ask = k && k.has("ask"), today = ds === td, R = Math.min(40, ch * .42);
+    if (ds === sel) { x.fillStyle = "rgba(168,120,46,.16)"; x.beginPath(); x.roundRect(cx - cw / 2 + 6, cy - ch / 2 + 4, cw - 12, ch - 8, 14); x.fill(); }
+    if (host || ask) { x.fillStyle = host ? GOLD : SAGE; x.beginPath(); x.arc(cx, cy, R, 0, 7); x.fill(); if (host && ask) { x.strokeStyle = SAGE; x.lineWidth = 6; x.beginPath(); x.arc(cx, cy, R + 7, 0, 7); x.stroke(); } }
+    if (today) { if (host || ask) { x.strokeStyle = INK; x.lineWidth = 4; x.beginPath(); x.arc(cx, cy, R + (host && ask ? 15 : 8), 0, 7); x.stroke(); } else { x.fillStyle = INK; x.beginPath(); x.arc(cx, cy, R, 0, 7); x.fill(); } }
+    x.font = `${host || ask || today ? 700 : 400} 46px ${F}`; x.fillStyle = host || ask || today ? "#fbf6ec" : i % 7 === 0 ? RED : INK; x.fillText(dn, cx, cy + 2); }
+  x.font = `600 26px ${F}`; x.textAlign = "left"; const ly = 940, item = (X, col, t, ring) => { x.fillStyle = col; x.beginPath(); x.arc(X, ly, 13, 0, 7); x.fill(); if (ring) { x.strokeStyle = INK; x.lineWidth = 3; x.beginPath(); x.arc(X, ly, 19, 0, 7); x.stroke(); } x.fillStyle = INK; x.fillText(t, X + 26, ly + 1); };
+  item(230, GOLD, "이리 오시오!"); item(470, SAGE, "술 가져와!"); item(690, INK, "오늘");
+  c.layout = { start, days, rows, cw, ch, g, ay }; return c; }
 function calCanvas(y, mo, kinds, td, sel) { if (typeof barStyle === "function" && barStyle() === "modern") return calCanvasModern(y, mo, kinds, td, sel);
   const W = 1024, c = document.createElement("canvas"); c.width = W; c.height = W; const x = c.getContext("2d");
   const F = '"Pretendard Variable", Pretendard, "Noto Sans KR", sans-serif', CY = "#57e4ff", PK = "#ff5fb4";
@@ -1169,10 +1167,10 @@ function calCanvas(y, mo, kinds, td, sel) { if (typeof barStyle === "function" &
     else { x.save(); x.fillStyle = "rgba(225,225,245,.62)"; x.shadowColor = "rgba(180,200,255,.5)"; x.shadowBlur = 8; x.fillText(dn, cx, cy); x.restore(); } }
   c.layout = { start, days, rows, cw, ch }; return c; }
 // 벽 달력을 누른 자리 → 날짜/달 넘기기
-function calHit(u, v) { const X = u * 1024, Y = v * 1024, L = BAR.cal && BAR.cal.layout; if (!L) return;
-  if (Y > 200 && Y < 340) { if (X < 260) return calMove(-1); if (X > 764) return calMove(1); return; }
-  if (Y < CALG.top || Y > CALG.bot || X < CALG.x0 || X > CALG.x1) return;
-  const i = Math.floor((Y - CALG.top) / L.ch) * 7 + Math.floor((X - CALG.x0) / L.cw), dn = i - L.start + 1; if (dn < 1 || dn > L.days) return;
+function calHit(u, v) { const X = u * 1024, Y = v * 1024, L = BAR.cal && BAR.cal.layout; if (!L) return; const G = L.g || CALG, A = L.ay || [200, 340];
+  if (Y > A[0] && Y < A[1]) { if (X < 260) return calMove(-1); if (X > 764) return calMove(1); return; }
+  if (Y < G.top || Y > G.bot || X < G.x0 || X > G.x1) return;
+  const i = Math.floor((Y - G.top) / L.ch) * 7 + Math.floor((X - G.x0) / L.cw), dn = i - L.start + 1; if (dn < 1 || dn > L.days) return;
   barDay(ymd(new Date(S.cal.y, S.cal.m, dn))); }
 function calMove(n) { const c = S.cal; c.m += n; if (c.m < 0) { c.m = 11; c.y--; } if (c.m > 11) { c.m = 0; c.y++; } render(); }
 function barDay(ds) { if (!S.bar) S.bar = {}; const same = S.bar.day === ds, day = S.sessions.filter(x => x.date === ds).sort((a, b) => (a.time || "99").localeCompare(b.time || "99"));
@@ -1289,7 +1287,7 @@ async function barSync(m, s, td, w0, w1) {
   const sc = [S.cal.y, S.cal.m, td, S.bar.day, JSON.stringify(Object.entries(kinds).map(([k, v]) => k + [...v].join("")))].join("|");
   if (BAR.sig.cal !== sc) { BAR.sig.cal = sc; BAR.cal = calCanvas(S.cal.y, S.cal.m, kinds, td, S.bar.day); B3.setCalendar(BAR.cal); }
   const src = b => b.cut ? trimSrc(blob(b.cut)) : shelfImg(b);
-  const bl = barBottles(m, w0, w1), sb = bl.join(",");
+  const pb = barBottles(m, w0, w1), bl = [...pb, ...m.bottles.filter(b => b.owned !== false && b.cut && !pb.includes(b.id)).map(b => b.id)].slice(0, 30), sb = bl.join(",");   // 계획 술 먼저, 빈 칸은 보유 술로
   if (BAR.sig.b !== sb) { BAR.sig.b = sb; B3.setBottles(bl.map(id => ({ id, src: src(m.byB[id]), name: m.byB[id].ko }))); }
   const gl = barCocktails(m, S.bar.day && !(s && s.date === S.bar.day) ? null : s).map(id => { const c = m.byC[id]; return { id, kind: B3.glassType(c.glass), liq: liqOf(c) }; }), sg = JSON.stringify(gl);
   if (BAR.sig.glass !== sg) { BAR.sig.glass = sg; B3.setGlasses(gl); }
