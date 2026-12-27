@@ -1,6 +1,8 @@
 // ───────── 마셔 봅시다: 바 3D (three.js · Poly Haven 재질) ─────────
 // 앱은 예전처럼 B3.init / build / set… 만 부른다. 실제 장면은 bar3d-engine.js(three.js 묶음)가 그리고,
 // 이 파일은 바 화면을 처음 열 때 그 묶음을 불러와 이어 준다. 재질·HDRI는 img/ph/ 아래(polyhaven.com, CC0).
+// 바 모양 미리보기: 주소에 ?bar=modern (되돌리기 ?bar=loft)
+function barStyle() { try { const q = new URLSearchParams(location.search).get("bar"); if (q) localStorage.setItem("hbBar", q); return localStorage.getItem("hbBar") || "loft"; } catch { return "loft"; } }
 const B3 = (() => {
   "use strict";
   let cv = null, api = null, loading = null, view = null, shift = 0, onFrame = null, okGL = null;
@@ -15,7 +17,7 @@ const B3 = (() => {
   async function build(root) {
     if (!cv) return false;
     try { await load(root); } catch (e) { console.error(e); label("3D 바를 불러오지 못했다. 새로 고쳐 보자."); return false; }
-    if (!api) { api = window.B3Engine.create(cv, { onProgress: p => label(`바 불을 켜는 중… ${Math.round(p * 100)}%`) });
+    if (!api) { api = window.B3Engine.create(cv, { style: barStyle(), onProgress: p => label(`바 불을 켜는 중… ${Math.round(p * 100)}%`) });
       if (view) api.setView(view); api.shift = shift; if (onFrame) api.onFrame = onFrame; }
     return api.build(root || "");
   }
