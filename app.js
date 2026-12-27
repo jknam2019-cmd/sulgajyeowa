@@ -177,7 +177,7 @@ async function uploadPhoto() {
 // ───────── 라우팅 ─────────
 const VIEWS = ["guide", "bottles", "cocktails", "pantry", "tasting", "news"];
 function route() {
-  const h = location.hash.slice(1); S.view = VIEWS.includes(h) && (S.admin || !["guide", "pantry"].includes(h)) ? h : "cocktails";
+  const h = location.hash.slice(1); S.view = VIEWS.includes(h) && (S.admin || !["guide", "pantry"].includes(h)) ? h : "tasting";   // 첫 화면은 마셔 봅시다
   document.body.classList.toggle("is-admin", S.admin);
   requestAnimationFrame(moveInd);
   for (const v of VIEWS) $("#v-" + v).classList.toggle("on", v === S.view);
@@ -1717,6 +1717,21 @@ if (matchMedia("(hover:hover) and (pointer:fine)").matches && !matchMedia("(pref
     c.style.setProperty("--ty", (px - 0.5) * 7 + "deg"); c.style.setProperty("--tx", -(py - 0.5) * 5 + "deg"); c.style.setProperty("--mx", px * 100 + "%"); c.style.setProperty("--my", py * 100 + "%"); }, { passive: true });
 }
 window.addEventListener("hashchange", route);
+// ── 뒤로 가기: 팝업·상세 보기·술장 확대·음악 창이 열려 있으면 화면 이동 대신 그것부터 닫는다 ──
+// 무언가 열리면 같은 주소로 기록을 하나 끼워 두고(guard), 뒤로 가기가 그 기록을 지우면 맨 위의 것을 닫는다
+const NAV = { guard: false, skip: 0 };
+const ppOn = () => { const p = $("#pp"); return !!(p && p.classList.contains("on")); };
+const layersOpen = () => !!(ppOn() || S.modal.length || SP.id || (S.view === "bottles" && CB.view === "close") || (S.view === "tasting" && S.bar && S.bar.music));
+function navSync() { const open = layersOpen();
+  if (open && !NAV.guard) { history.pushState({ hbLayer: 1 }, "", location.href); NAV.guard = true; }
+  else if (!open && NAV.guard) { NAV.guard = false; if (history.state && history.state.hbLayer) { NAV.skip++; history.back(); } } }   // 버튼으로 닫았으면 끼워 둔 기록도 치운다
+setInterval(navSync, 250);
+window.addEventListener("popstate", () => { if (NAV.skip) { NAV.skip--; return; } if (!NAV.guard) return; NAV.guard = false;
+  if (ppOn()) { const b = $("#pp").querySelector('[data-pp="x"]') || $("#pp").querySelector('[data-pp="stop"]'); if (b) b.click(); }
+  else if (S.modal.length) { S.modal.length > 1 ? backM() : closeM(); }
+  else if (SP.id) closeSpot();
+  else if (S.view === "bottles" && CB.view === "close") leaveCab();
+  else if (S.view === "tasting" && S.bar && S.bar.music) { S.bar.music = false; render(); } });
 
 document.addEventListener("click", async e => {
   if (e.target.id === "spot" && SP.id) { closeSpot(); return; } // 창 바깥(어두운 배경)을 누르면 닫는다
