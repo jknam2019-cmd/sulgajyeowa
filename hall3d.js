@@ -342,13 +342,13 @@ const H3 = (() => {
       s.onload = res; s.onerror = () => { window.__b3load = null; rej(new Error("엔진을 불러오지 못했다")); }; document.head.appendChild(s); })); }
   function setup(root) { if (R3) return; L = window.B3Engine.lib; T = L.THREE; const mob = MOB();
     const renderer = new T.WebGLRenderer({ canvas: cv, antialias: false, alpha: false, powerPreference: "high-performance", stencil: false });
-    renderer.outputColorSpace = T.SRGBColorSpace; renderer.toneMapping = T.NeutralToneMapping; renderer.toneMappingExposure = .8;
+    renderer.outputColorSpace = T.SRGBColorSpace; renderer.toneMapping = T.NoToneMapping; // 톤 보정 없음: Neutral은 어두운 곳에서 파랑을 깎아 방 전체가 누렇게 됐다(사진 색도 그대로 유지)
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false; L.RectAreaLightUniformsLib.init();
     const scene = new T.Scene(); scene.background = new T.Color(0x0b0a09); const camera = new T.PerspectiveCamera(38, 1, .05, 60);
     const comp = new L.EffectComposer(renderer, new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: mob ? 2 : 4 })); comp.addPass(new L.RenderPass(scene, camera));
     let gtao = null; if (!mob) { gtao = new L.GTAOPass(scene, camera, 256, 256); gtao.updateGtaoMaterial({ radius: .25, distanceExponent: 1.4, thickness: 1, scale: 1, samples: 12 }); gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 }); gtao.blendIntensity = .8; comp.addPass(gtao); }
     const bloom = new L.UnrealBloomPass(new T.Vector2(256, 256), .18, .4, 1.05); comp.addPass(bloom); comp.addPass(new L.OutputPass());
-    scene.add(new T.HemisphereLight(0xffeedd, 0x1a1410, .25));
+    scene.add(new T.HemisphereLight(0xf2efea, 0x16130f, .4));
     R3 = { renderer, scene, camera, comp, bloom, gtao }; envLoad(root); resize(); }
   // 반사용 실내 HDRI(바와 같은 lythwood_lounge): 가수·지수 두 장을 실수로 되살린다
   async function envLoad(root) { const P = root + "img/ph/", get = u => new Promise(r => { const im = new Image(); im.onload = () => { const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(im, 0, 0); r(x.getImageData(0, 0, im.width, im.height)); }; im.onerror = () => r(null); im.src = u; });
@@ -372,7 +372,7 @@ const H3 = (() => {
             if (vLedP.x > a.x - .01 && vLedP.x < b.x + .01 && vLedP.y > a.y && vLedP.y < b.y && vLedP.z > a.z - .02 && vLedP.z < b.z + .06) {
               float rel = (vLedP.y - uCPitch[i].x) / uCPitch[i].y; float fy = (1. - fract(rel)) * uCPitch[i].y; if (rel < 0. || rel > uCLed[i].y) fy = 1.;
               vec3 ll = normalize(vec3(vLedP.x, vLedP.y + fy - .015, b.z - .05) - vLedP); float fall = exp(-fy * 4.2) * 1.25 + .18; float dz = clamp((vLedP.z - a.z) / (b.z - a.z), 0., 1.);
-              ledL += vec3(1., .82, .6) * uCLed[i].x * fall * (.55 + .45 * dz) * (.45 + .75 * max(dot(nW, ll), 0.)); } }
+              ledL += vec3(1., .91, .78) * uCLed[i].x * fall * (.55 + .45 * dz) * (.45 + .75 * max(dot(nW, ll), 0.)); } }
           outgoingLight += diffuseColor.rgb * ledL * 2.2; }
         #include <opaque_fragment>`); };
     return m; }
@@ -380,17 +380,17 @@ const H3 = (() => {
     LU = { uCMin: { value: [] }, uCMax: { value: [] }, uCLed: { value: [] }, uCPitch: { value: [] }, uNC: { value: 0 } };
     for (let i = 0; i < 6; i++) { LU.uCMin.value.push(new T.Vector3()); LU.uCMax.value.push(new T.Vector3()); LU.uCLed.value.push(new T.Vector3()); LU.uCPitch.value.push(new T.Vector2()); } const V2 = (a, b) => new T.Vector2(a, b);
     const M2 = {
-      wood: new T.MeshPhysicalMaterial({ map: PH.wd, normalMap: PH.wn, roughnessMap: PH.wa, vertexColors: true, color: new T.Color(.62, .5, .42), roughness: 1, clearcoat: .12, clearcoatRoughness: .4, envMapIntensity: .12, normalScale: V2(.5, .5) }),
-      flute: new T.MeshPhysicalMaterial({ map: TX.flutes, bumpMap: TX.flutes, bumpScale: 2, vertexColors: true, color: new T.Color(.75, .62, .52), roughness: .75, clearcoat: .15, envMapIntensity: .15 }),
-      bronze: new T.MeshStandardMaterial({ vertexColors: false, color: 0x3a2a1c, metalness: 1, roughness: .38, roughnessMap: TX.brushed, envMapIntensity: 1.2 }),
+      wood: new T.MeshPhysicalMaterial({ map: PH.wd, normalMap: PH.wn, roughnessMap: PH.wa, vertexColors: true, color: new T.Color(.52, .45, .41), roughness: 1, clearcoat: .12, clearcoatRoughness: .4, envMapIntensity: .12, normalScale: V2(.5, .5) }),
+      flute: new T.MeshPhysicalMaterial({ map: TX.flutes, bumpMap: TX.flutes, bumpScale: 2, vertexColors: true, color: new T.Color(.78, .74, .7), roughness: .75, clearcoat: .15, envMapIntensity: .15 }),
+      bronze: new T.MeshStandardMaterial({ vertexColors: false, color: 0x1d1814, metalness: .85, roughness: .42, roughnessMap: TX.brushed, envMapIntensity: .8 }),
       brass: new T.MeshStandardMaterial({ color: 0xc89a55, metalness: 1, roughness: .3, roughnessMap: TX.brushed, envMapIntensity: 1.4 }),
       black: new T.MeshStandardMaterial({ color: 0x0c0b0a, roughness: .55, metalness: .3 }),
-      lacq: new T.MeshPhysicalMaterial({ map: TX.lacq, vertexColors: true, color: new T.Color(.85, .8, .8), roughness: .35, clearcoat: .6, clearcoatRoughness: .15, envMapIntensity: .2 }),
+      lacq: new T.MeshPhysicalMaterial({ map: TX.lacq, vertexColors: true, color: new T.Color(1.15, 1.02, 1), roughness: .35, clearcoat: .6, clearcoatRoughness: .15, envMapIntensity: .2 }),
       plain: new T.MeshStandardMaterial({ vertexColors: true, roughness: .7 }),
       floor: new T.MeshPhysicalMaterial({ map: PH.pd, normalMap: PH.pn, roughnessMap: PH.pa, color: new T.Color(.42, .36, .31), roughness: .8, specularIntensity: .15, envMapIntensity: .35 }),
-      wall: new T.MeshStandardMaterial({ color: 0x4a4440, roughness: .95, normalMap: PH.pln, normalScale: V2(.25, .25), envMapIntensity: .2 }),
-      glass: new T.MeshPhysicalMaterial({ color: 0xffffff, roughness: .03, metalness: 0, transparent: true, opacity: .12, envMapIntensity: 1.6, depthWrite: false, side: T.DoubleSide }),
-      lattice: new T.MeshStandardMaterial({ map: TX.lattice, emissive: new T.Color(1, .82, .6), emissiveMap: TX.lattice, emissiveIntensity: 0, roughness: .9, side: T.DoubleSide }),
+      wall: new T.MeshStandardMaterial({ color: 0x6b6661, roughness: .95, normalMap: PH.pln, normalScale: V2(.25, .25), envMapIntensity: .2 }),
+      glass: new T.MeshPhysicalMaterial({ color: 0xffffff, roughness: .03, metalness: 0, transparent: true, opacity: .1, envMapIntensity: .7, depthWrite: false, side: T.DoubleSide }),
+      lattice: new T.MeshStandardMaterial({ map: TX.lattice, color: 0xf4f1ec, emissive: new T.Color(1, .95, .88), emissiveMap: TX.lattice, emissiveIntensity: .06, roughness: .9, side: T.DoubleSide }),
       drawers: new T.MeshPhysicalMaterial({ map: TX.drawers, roughness: .35, clearcoat: 1, clearcoatRoughness: .08 }), lowdoors: new T.MeshPhysicalMaterial({ map: TX.lowdoors, roughness: .35, clearcoat: 1, clearcoatRoughness: .08 }),
       blob: new T.MeshBasicMaterial({ color: 0x000000, map: TX.blob, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }) };
     for (const k of ["wood", "flute", "lacq", "plain", "drawers", "lowdoors", "black"]) ledify(M2[k]);
@@ -404,7 +404,7 @@ const H3 = (() => {
       const lm = new T.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }); lm.userData.own = true; const l = S.leds.find(x => x.key === k); if (l && l.geo) add(l.geo, lm, false); c.ledMat = lm;
 
       // 천장 스포트: 술장 정면 위에서
-      const cx = (c.x0 + c.x1) / 2, sp = new T.SpotLight(0xffd9b0, 0, 0, .36, .8, 2); sp.position.set(cx, c.h + 1.6, 1.1); sp.target.position.set(cx, c.h * .5, -.3);
+      const cx = (c.x0 + c.x1) / 2, sp = new T.SpotLight(0xfff0dc, 0, 0, .36, .8, 2); sp.position.set(cx, c.h + 1.6, 1.1); sp.target.position.set(cx, c.h * .5, -.3);
       sp.castShadow = true; sp.shadow.mapSize.set(mob ? 512 : 1024, mob ? 512 : 1024); sp.shadow.bias = -.0004; sp.shadow.normalBias = .02; sp.shadow.radius = 4;
       root.add(sp, sp.target); c.sp = sp;
       for (const d of c.doors) { const g = new T.Group(); g.position.set(d.hinge[0], 0, 0); root.add(g); d.g = g;
@@ -415,7 +415,7 @@ const H3 = (() => {
   let BSH = null;
   function addBottle(b) { if (!S || !b || b.mesh) return;
     if (!BSH) BSH = { vertexShader: "varying vec3 vN; varying vec3 vP; varying vec2 vUv; void main(){ vec4 w = modelMatrix * vec4(position,1.); vP = w.xyz; vN = mat3(modelMatrix) * normal; vUv = uv; gl_Position = projectionMatrix * viewMatrix * w; }",
-      fragmentShader: "uniform sampler2D map; uniform float lit; varying vec3 vN; varying vec3 vP; varying vec2 vUv; void main(){ vec4 tx = texture2D(map, vUv); if (tx.a < .35) discard; vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n; vec3 v = normalize(cameraPosition - vP); float nv = max(dot(n, v), 0.); vec3 c = tx.rgb * mix(.72, 1., pow(nv, .6)) * mix(.55, 1., lit); vec3 hh = normalize(normalize(vec3(0., .85, .55)) + v); c += vec3(1., .96, .9) * pow(max(dot(n, hh), 0.), 90.) * .12 * lit; gl_FragColor = vec4(c, 1.); }" };
+      fragmentShader: "uniform sampler2D map; uniform float lit; varying vec3 vN; varying vec3 vP; varying vec2 vUv; void main(){ vec4 tx = texture2D(map, vUv); if (tx.a < .35) discard; vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n; vec3 v = normalize(cameraPosition - vP); float nv = max(dot(n, v), 0.); vec3 c = tx.rgb * mix(.62, 1., pow(nv, .6)) * mix(.58, 1., lit); vec3 hh = normalize(normalize(vec3(0., .85, .55)) + v); c += vec3(1., .96, .9) * pow(max(dot(n, hh), 0.), 90.) * .12 * lit; gl_FragColor = vec4(c, 1.); }" };
     const m = new T.ShaderMaterial({ uniforms: { map: { value: b.tex }, lit: { value: 1 } }, vertexShader: BSH.vertexShader, fragmentShader: BSH.fragmentShader }); m.userData.own = true;
     const me = new T.Mesh(b.geo, m); me.castShadow = true; S.root.add(me); b.mesh = me; S.shDirty = true;
     const bl = new T.Mesh(new T.PlaneGeometry(1, 1), R3.M.blob.clone()); bl.material.opacity = .55; bl.rotation.x = -Math.PI / 2; S.root.add(bl); b.blob = bl; }

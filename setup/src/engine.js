@@ -516,15 +516,16 @@ export function create(canvas, opt = {}) {
         RB(.62, .16, .6, .06, 0, .36, .02); RB(.62, .5, .14, .06, 0, .62, -.26, -.18); RB(.12, .26, .62, .05, -.34, .5, 0); RB(.12, .26, .62, .05, .34, .5, 0);
         for (const [lx, lz] of [[-.32, -.26], [.32, -.26], [-.32, .28], [.32, .28]]) { const l = new THREE.Mesh(new THREE.CylinderGeometry(.018, .012, .28, 10), M.walnut); l.position.set(lx, .14, lz); l.castShadow = true; g.add(l); }
         g.position.set(x, 0, z); g.rotation.y = ry; G.add(g); const bl = blob(0, .002, 0, 1.1, 1.1, .5, g); };
-      chair(-2.85, .05, Math.PI / 2 + .4); chair(-2.85, 1.35, Math.PI / 2 - .4);
-      const tx = -2.85, tz = .7;
-      lat([[0, .2], [.012, .2], [.02, .03], [.42, .025], [.5, .07], [.52, 0]], tx, 0, tz, "brassS", { seg: 28 });
-      { const g = new THREE.CylinderGeometry(.27, .27, .03, 40); g.translate(tx, .535, tz); worldUV(g, .6, false, [.3, .2]); put(g, "marble"); }
+      // 의자 실제 크기(가로 .82 · 깊이 .99)로 자리를 잡아 사이드 테이블과 기둥 어느 쪽에도 닿지 않게 한다
+      chair(-2.85, -.15, Math.PI / 2 + .2); chair(-2.85, 1.38, Math.PI / 2 - .2);
+      const tx = -2.85, tz = .61;
+      lat([[0, .17], [.012, .17], [.02, .03], [.42, .025], [.5, .06], [.52, 0]], tx, 0, tz, "brassS", { seg: 28 });
+      { const g = new THREE.CylinderGeometry(.22, .22, .03, 40); g.translate(tx, .535, tz); worldUV(g, .6, false, [.3, .2]); put(g, "marble"); }
       lat([[0, .035], [.004, .036], [.08, .036], [.082, 0]], tx + .06, .55, tz - .04, "glassLite", { seg: 20, cast: false, recv: false });
       M.candle = new THREE.MeshBasicMaterial({ color: 0xffa040 }); { const f = new THREE.Mesh(new THREE.SphereGeometry(.009, 10, 8), M.candle); f.scale.y = 1.8; f.position.set(tx + .06, .62, tz - .04); G.add(f); }
       lat([[0, .03], [.06, .03], [.062, 0]], tx + .06, .55, tz - .04, "solid", { seg: 16, cast: false });
       // 플로어 램프: 둥근 놋쇠 받침 + 기둥 + 리넨 갓(안에서 빛남)
-      const fx = -3.2, fz = -.75;
+      const fx = -3.25, fz = -.92;
       lat([[0, .16], [.012, .16], [.02, 0]], fx, 0, fz, "brassS", { seg: 28 }); rod(V3(fx, .02, fz), V3(fx, 1.48, fz), .011, "brassS", { seg: 12 });
       M.shadeL = new THREE.MeshStandardMaterial({ color: 0xe9dcc4, roughness: .9, emissive: new THREE.Color(1, .78, .5), side: THREE.DoubleSide, emissiveIntensity: 1 });
       { const sh = new THREE.Mesh(new THREE.CylinderGeometry(.17, .22, .26, 36, 1, true), M.shadeL); sh.position.set(fx, 1.5, fz); G.add(sh); }
@@ -663,7 +664,7 @@ export function create(canvas, opt = {}) {
     const m = new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false, depthWrite: false, color: new THREE.Color(.9, .9, .92) });
     const me = new THREE.Mesh(g, m); me.position.set(-1, 1.8 - (1 - hz) * Hh + Hh / 2, 2); me.renderOrder = -1; S.G.add(me); }
   // ── 구운 간접광(Blender Cycles): 정적인 방을 라이트맵(두 번째 UV)이 있는 메시로 바꿔 끼운다 ──
-  const BAKE = ["wallM", "ceilM", "floorM", "walnut", "woodS", "oak", "marble", "black", "solid"], LMS = .1335;
+  const BAKE = ["wallM", "ceilM", "floorM", "walnut", "woodS", "oak", "marble", "black", "solid"], LMS = .1384;
   async function applyBake(root, gen) {
     const [g, t] = await Promise.all([new Promise(r => new GLTFLoader().load(root + "img/bake/room_lm.glb", r, undefined, () => r(null))), tex(root + "img/bake/lm.webp", true)]);
     if (!g || !t || !S || gen !== GEN) return; t.channel = 1; t.flipY = false; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true;
@@ -694,11 +695,12 @@ export function create(canvas, opt = {}) {
     return { mesh, rad: prof.rmax * wpx, h: H * prof.top }; }
   const freeBottle = b => { S && b.hiG && S.bottleG.remove(b.hiG); S && S.bottleG.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.map.dispose(); b.mesh.material.dispose(); if (b.blob) { b.blob.parent && b.blob.parent.remove(b.blob); b.blob.material.dispose(); } };
   async function setBottles(list) { if (!S) return; const gen = ++BGEN, ids = list.map(b => b.id);
-    const mlOf = {}; list.forEach(b => mlOf[b.id] = +b.ml || 0);
-    for (const id of Object.keys(S.bottles)) if (!ids.includes(id) || S.bottles[id].ml !== mlOf[id]) { freeBottle(S.bottles[id]); delete S.bottles[id]; }
+    // 사진·용량이 바뀐 병(처음엔 기본 그림이었다가 사진이 늦게 들어온 경우 포함)은 다시 만든다
+    const keyOf = {}; list.forEach(b => keyOf[b.id] = b.key ?? String(+b.ml || 0));
+    for (const id of Object.keys(S.bottles)) if (!ids.includes(id) || S.bottles[id].key !== keyOf[id]) { freeBottle(S.bottles[id]); delete S.bottles[id]; }
     S.bottleOrder = ids.slice(0, 42); for (const it of list) if (S.bottles[it.id]) S.bottles[it.id].hi = !!it.hi; layoutBottles();
     await Promise.all(list.slice(0, 42).map(async it => { if (S.bottles[it.id]) return; const b = await makeBottle(it); if (!b || gen !== BGEN || !S) { if (b) freeBottle(b); return; }
-      S.bottles[it.id] = { ...b, name: it.name, hi: !!it.hi, ml: +it.ml || 0 }; S.bottleG.add(b.mesh); layoutBottles(); applyLights(); }));
+      S.bottles[it.id] = { ...b, name: it.name, hi: !!it.hi, key: it.key ?? String(+it.ml || 0) }; S.bottleG.add(b.mesh); layoutBottles(); applyLights(); }));
     shDirty = true; kick(); }
   function layoutBottles() { const ids = S.bottleOrder.filter(id => S.bottles[id]), per = Math.max(10, Math.ceil(ids.length / 3)), rows = [[], [], []];
     ids.forEach((id, i) => rows[[1, 2, 0][Math.floor(i / per)] ?? 0].push(id));

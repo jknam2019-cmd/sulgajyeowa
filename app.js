@@ -1291,8 +1291,8 @@ async function barSync(m, s, td, w0, w1) {
   const src = b => b.cut ? trimSrc(blob(b.cut)) : shelfImg(b);
   // 진열장: 보유 위스키 전부 + 이번 주 계획에 오른 다른 술. 계획에 오른 병은 강조(hi)
   const pb = barBottles(m, w0, w1), wh = m.bottles.filter(b => b.owned !== false && b.cat === "whisky").map(b => b.id);
-  const bl = [...wh, ...pb.filter(id => !wh.includes(id))].slice(0, 42), sb = bl.map(id => id + (m.byB[id].ml ? "@" + m.byB[id].ml : "")).join(",") + "|" + pb.join(",");
-  if (BAR.sig.b !== sb) { BAR.sig.b = sb; B3.setBottles(bl.map(id => ({ id, src: src(m.byB[id]), name: m.byB[id].ko, hi: pb.includes(id), ml: +m.byB[id].ml || 0 }))); }
+  const bl = [...wh, ...pb.filter(id => !wh.includes(id))].slice(0, 42), pk = b => (b.cut || b.shelf || "") + "@" + (+b.ml || 0), sb = bl.map(id => id + ":" + pk(m.byB[id])).join(",") + "|" + pb.join(","); // 사진(cut)이 늦게 들어와도 다시 그린다
+  if (BAR.sig.b !== sb) { BAR.sig.b = sb; B3.setBottles(bl.map(id => ({ id, src: src(m.byB[id]), name: m.byB[id].ko, hi: pb.includes(id), ml: +m.byB[id].ml || 0, key: pk(m.byB[id]) }))); }
   const gl = barCocktails(m, S.bar.day && !(s && s.date === S.bar.day) ? null : s).map(id => { const c = m.byC[id]; return { id, kind: B3.glassType(c.glass), liq: liqOf(c) }; }), sg = JSON.stringify(gl);
   if (BAR.sig.glass !== sg) { BAR.sig.glass = sg; B3.setGlasses(gl); }
   const sd = S.bar.day && !(s && s.date === S.bar.day) ? null : s;   // 고른 날짜에 계획이 없으면 손님도 없다
