@@ -681,8 +681,10 @@ export function create(canvas, opt = {}) {
 
   // ── 바깥에서 바꾸는 것: 선반의 병, 카운터 위 잔, 의자 수, 불, 음악 ──
   const BH = .3;
+  // 용량(ml)에 맞춘 크기: 700ml 기준 세제곱근 비율(200ml≈0.66, 100ml≈0.52, 1L≈1.13) — 술장과 같은 기준
+  const volK = ml => ml > 0 ? Math.min(1.25, Math.max(.35, Math.cbrt(ml / 700))) : 1;
   async function makeBottle(it) { const im = await loadImg(await it.src); if (!im || !S) return null;
-    const prof = profile(im), ar = im.naturalWidth / im.naturalHeight, H = BH * Math.min(1, .15 / Math.max(2 * prof.rmax * BH * ar, 1e-3)), wpx = H * ar; // 넓적한 병은 지름 15cm에 맞춰 전체를 줄임
+    const prof = profile(im), ar = im.naturalWidth / im.naturalHeight, H = BH * Math.min(1, .15 / Math.max(2 * prof.rmax * BH * ar, 1e-3)) * volK(it.ml), wpx = H * ar; // 넓적한 병은 지름 15cm에 맞춰 전체를 줄임
     const rows = prof.rows.map(([v, rr]) => [(1 - v) * H, Math.max(.002, rr * wpx)]).sort((p, q) => p[0] - q[0]);
     const g = lathe([[0, 0], ...rows, [rows[rows.length - 1][0], 0]], mob ? 16 : 28), p = g.attributes.position, uv = g.attributes.uv;
     for (let i = 0; i < p.count; i++) uv.setXY(i, prof.cx + p.getX(i) / wpx, p.getY(i) / H);
@@ -692,10 +694,11 @@ export function create(canvas, opt = {}) {
     return { mesh, rad: prof.rmax * wpx, h: H * prof.top }; }
   const freeBottle = b => { S && b.hiG && S.bottleG.remove(b.hiG); S && S.bottleG.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.map.dispose(); b.mesh.material.dispose(); if (b.blob) { b.blob.parent && b.blob.parent.remove(b.blob); b.blob.material.dispose(); } };
   async function setBottles(list) { if (!S) return; const gen = ++BGEN, ids = list.map(b => b.id);
-    for (const id of Object.keys(S.bottles)) if (!ids.includes(id)) { freeBottle(S.bottles[id]); delete S.bottles[id]; }
+    const mlOf = {}; list.forEach(b => mlOf[b.id] = +b.ml || 0);
+    for (const id of Object.keys(S.bottles)) if (!ids.includes(id) || S.bottles[id].ml !== mlOf[id]) { freeBottle(S.bottles[id]); delete S.bottles[id]; }
     S.bottleOrder = ids.slice(0, 42); for (const it of list) if (S.bottles[it.id]) S.bottles[it.id].hi = !!it.hi; layoutBottles();
     await Promise.all(list.slice(0, 42).map(async it => { if (S.bottles[it.id]) return; const b = await makeBottle(it); if (!b || gen !== BGEN || !S) { if (b) freeBottle(b); return; }
-      S.bottles[it.id] = { ...b, name: it.name, hi: !!it.hi }; S.bottleG.add(b.mesh); layoutBottles(); applyLights(); }));
+      S.bottles[it.id] = { ...b, name: it.name, hi: !!it.hi, ml: +it.ml || 0 }; S.bottleG.add(b.mesh); layoutBottles(); applyLights(); }));
     shDirty = true; kick(); }
   function layoutBottles() { const ids = S.bottleOrder.filter(id => S.bottles[id]), per = Math.max(10, Math.ceil(ids.length / 3)), rows = [[], [], []];
     ids.forEach((id, i) => rows[[1, 2, 0][Math.floor(i / per)] ?? 0].push(id));
