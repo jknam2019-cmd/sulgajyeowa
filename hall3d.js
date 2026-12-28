@@ -346,7 +346,8 @@ const H3 = (() => {
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false; L.RectAreaLightUniformsLib.init();
     const scene = new T.Scene(); scene.background = new T.Color(0x0b0a09); const camera = new T.PerspectiveCamera(38, 1, .05, 60);
     const comp = new L.EffectComposer(renderer, new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: mob ? 2 : 4 })); comp.addPass(new L.RenderPass(scene, camera));
-    let gtao = null; if (!mob) { gtao = new L.GTAOPass(scene, camera, 256, 256); gtao.updateGtaoMaterial({ radius: .25, distanceExponent: 1.4, thickness: 1, scale: 1, samples: 12 }); gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 }); gtao.blendIntensity = .8; comp.addPass(gtao); }
+    // 접촉 그림자(GTAO)는 쓰지 않는다: 문을 열면 술장 안쪽을 통째로 어둡게 눌러 병이 칙칙해졌다(PC만). 그림자는 스포트 그림자·병 바닥 그림자로 충분
+    const gtao = null;
     const bloom = new L.UnrealBloomPass(new T.Vector2(256, 256), .18, .4, 1.05); comp.addPass(bloom); comp.addPass(new L.OutputPass());
     scene.add(new T.HemisphereLight(0xf2efea, 0x16130f, .4));
     R3 = { renderer, scene, camera, comp, bloom, gtao }; envLoad(root); resize(); }
