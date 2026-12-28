@@ -417,7 +417,7 @@ function catPlans(cat, list, mob, shelves) {
   return out;
 }
 const hallPlans = (m, mob) => catGroups(m).flatMap(([k, list]) => catPlans(k, list, mob));
-const hallSig = (plans, mob) => mob + JSON.stringify(plans.map(p => [p.key, p.twoBay, p.rows.map(r => [r[0], r[2].map(x => x.id + (x.cut || x.shelf || ""))])]));
+const hallSig = (plans, mob) => mob + JSON.stringify(plans.map(p => [p.key, p.twoBay, p.rows.map(r => [r[0], r[2].map(x => x.id + (x.cut || x.shelf || "") + (x.ml ? "@" + x.ml : ""))])]));
 const descRows = (p, R) => Array.from({ length: R }, (_, i) => p.halves[i] ? { a: p.halves[i][0].map(b => b.id), b: p.halves[i][1].map(b => b.id) } : { a: [], b: [] });
 function setHL(p) { HL.cabs[p.key] = { cat: p.cat, base: p.base, idx: p.idx, units: p.units, rows: p.rows, order: p.order, n: p.n, name: p.name, short: p.short, meta: p.meta, shelves: p.shelves, list: p.list, twoBay: p.twoBay }; }
 // 병이 들어 있는 술장(없으면 그 종류의 첫 술장)
@@ -442,7 +442,7 @@ async function rHall(m) {
   hallUI();
   const src = b => b.cut ? trimSrc(blob(b.cut)) : shelfImg(b);
   const desc = { R, cabs: plans.map(p => ({ key: p.key, style: p.def.style, name: p.name, sign: p.sign, neon: p.neon, n: p.n, twoBay: p.twoBay,
-    rows: Array.from({ length: R }, (_, i) => p.halves[i] ? { a: p.halves[i][0].map(b => ({ id: b.id, src: src(b) })), b: p.halves[i][1].map(b => ({ id: b.id, src: src(b) })) } : { a: [], b: [] }) })) };
+    rows: Array.from({ length: R }, (_, i) => p.halves[i] ? { a: p.halves[i][0].map(b => ({ id: b.id, src: src(b), ml: +b.ml || 0 })), b: p.halves[i][1].map(b => ({ id: b.id, src: src(b), ml: +b.ml || 0 })) } : { a: [], b: [] }) })) };
   const first = CB.intro; CB.intro = false;
   if ((await H3.build(desc, "")) === false) return; // 더 새 데이터로 다시 짓는 중
   const ld = $("#h3load"); if (ld) ld.classList.add("off");
@@ -1532,7 +1532,7 @@ function fBottle({ id }) { setTimeout(() => { bhelpDraw(); bckDraw(); }, 0);
   return `<h2 style="font-size:26px;margin-bottom:14px">${id ? "술 정보 수정" : "새 술 추가"}</h2><form class="form" id="bform" data-id="${esc(id || "")}">
     <div class="f2"><label>이름<span class="bfind"><input name="ko" required value="${esc(b.ko)}" autocomplete="off" placeholder="예: 글렌피딕 15년"><button class="btn sm" type="button" data-bfind${HB_AI() ? "" : " hidden"}>🔍 정보 찾기</button></span></label><label>영문 이름<input name="en" value="${esc(b.en)}"></label></div>
     <div id="bhelp" class="bhelp"></div>
-    <div class="f2"><label>분류<select name="cat">${Object.entries(CATN).map(([k, v]) => `<option value="${k}" ${k === b.cat ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label><label>종류<input name="type" value="${esc(b.type)}" placeholder="예: 싱글몰트, 버번, 리큐르"></label><label>산지<input name="origin" value="${esc(b.origin)}"></label><label>도수<input name="abv" value="${esc(b.abv)}" placeholder="예: 40%"></label></div>
+    <div class="f2"><label>분류<select name="cat">${Object.entries(CATN).map(([k, v]) => `<option value="${k}" ${k === b.cat ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label><label>종류<input name="type" value="${esc(b.type)}" placeholder="예: 싱글몰트, 버번, 리큐르"></label><label>산지<input name="origin" value="${esc(b.origin)}"></label><label>도수<input name="abv" value="${esc(b.abv)}" placeholder="예: 40%"></label><label>용량(ml)<input name="ml" inputmode="numeric" value="${esc(b.ml || "")}" placeholder="비우면 700"></label></div>
     <label>설명 · 역사 · 이야기<textarea name="desc">${esc(b.desc)}</textarea></label>
     <div class="f2"><label>향<input name="t0" value="${esc(t[0])}"></label><label>맛<input name="t1" value="${esc(t[1])}"></label><label>여운<input name="t2" value="${esc(t[2])}"></label></div>
     <div class="f2"><label>즐기는 법<input name="serve" value="${esc(b.serve)}"></label><label>남은 양<select name="level">${["", "가득", "많이", "반", "조금", "거의 없음"].map(v => `<option ${v === (b.level || "") ? "selected" : ""} value="${v}">${v || "기록 안 함"}</option>`).join("")}</select></label><label style="display:flex;align-items:center;gap:8px;margin-top:22px"><input type="checkbox" name="owned" ${b.owned !== false ? "checked" : ""} style="width:22px;min-height:0;height:22px"> 보유 중</label></div>
@@ -1683,7 +1683,7 @@ async function onSubmit(e) {
     const ko = v("ko"); if (!ko) return toast("이름을 입력하자");
     const keys = [...new Set([ko, ...v("keys").split(",").map(s => s.trim()).filter(Boolean)])];
     const ext = f.dataset.ext ? JSON.parse(f.dataset.ext) : {};   // 정보 찾기로 얻은 병 모양·색, 예시 병 사진
-    const item = { ...(old || { img: "" }), id, ko, en: v("en"), cat: v("cat"), type: v("type"), origin: v("origin"), abv: v("abv"), desc: v("desc"), taste: [v("t0"), v("t1"), v("t2")], serve: v("serve"), level: v("level"), owned: f.elements.owned.checked, keys,
+    const item = { ...(old || { img: "" }), id, ko, en: v("en"), cat: v("cat"), type: v("type"), origin: v("origin"), abv: v("abv"), desc: v("desc"), taste: [v("t0"), v("t1"), v("t2")], serve: v("serve"), level: v("level"), owned: f.elements.owned.checked, keys, ml: parseFloat(v("ml").replace(/[^\d.]/g, "")) || 0,
       ...(ext.look ? { look: { ...((old && old.look) || {}), ...ext.look } } : {}), ...(ext.cut && !(old && old.cut) ? { cut: ext.cut } : {}) };
     if (await saveItem("bottles", item)) { toast("저장했다"); await bckApply(id, ko); S.modal.pop(); if (!f.dataset.id) S.modal.push({ kind: "b", id }); modalDirty = false; drawModal(); }
   } else if (f.id === "iform") {

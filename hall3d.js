@@ -314,7 +314,7 @@ const H3 = (() => {
     await Promise.all(S.keys.flatMap(k => S.cabs[k].items.map(async it => {
       const im = await loadImg(await it.src); if (!im || !S || gen !== GEN) return;
       // 사진 높이를 모두 같게 맞추면 넓적한 병(코냑 디캔터 등)이 지나치게 커진다 → 가장 넓은 지름이 15cm를 넘지 않게 전체를 줄인다
-      const prof = profile(im), ar = im.naturalWidth / im.naturalHeight, d0 = 2 * prof.rmax * BH * ar, h = BH * Math.min(1, .15 / Math.max(d0, 1e-3)), wpx = h * ar;
+      const prof = profile(im), ar = im.naturalWidth / im.naturalHeight, d0 = 2 * prof.rmax * BH * ar, h = BH * Math.min(1, .15 / Math.max(d0, 1e-3)) * volK(it.ml), wpx = h * ar;
       const g = new Geo(), rows = prof.rows.map(([v, rr]) => [(1 - v) * h, Math.max(.002, rr * wpx)]);
       rows.sort((p, q) => p[0] - q[0]);
       g.lathe(0, 0, rows, seg, C(1, 1, 1, .8), (x, y) => [prof.cx + x / wpx, 1 - y / h]);
@@ -325,6 +325,8 @@ const H3 = (() => {
     if (gen !== GEN) return false;
     dirty = true; ready = true; kick(); return true;
   }
+  // 용량(ml)에 맞춘 크기: 병은 모양이 비슷한 채로 커지므로 700ml 기준 세제곱근 비율(200ml≈0.66, 100ml≈0.52, 50ml≈0.41, 1L≈1.13)
+  const volK = ml => ml > 0 ? Math.min(1.25, Math.max(.35, Math.cbrt(ml / 700))) : 1;
   function profile(im) { const w = 64, h = 96, c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(im, 0, 0, w, h);
     const d = x.getImageData(0, 0, w, h).data; let L = w, Rr = 0, T = h; for (let y = 0; y < h; y++) for (let X = 0; X < w; X++) if (d[(y * w + X) * 4 + 3] > 90) { L = Math.min(L, X); Rr = Math.max(Rr, X); T = Math.min(T, y); }
     const cx = (L + Rr + 1) / 2 / w, rows = []; let rmax = 0;
