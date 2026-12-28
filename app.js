@@ -1329,17 +1329,19 @@ function partOf(t) { const h = +String(t).slice(0, 2); return h >= 5 && h < 11 ?
 
 // ───────── 6. 뉴스 ─────────
 function rNews() {
-  const list = [...S.news].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  const fn = (S.fnews && S.fnews.items) || [], has = new Set(S.news.map(n => n.url || n.title));
+  const list = [...S.news, ...fn.filter(n => !has.has(n.url || n.title))].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  const upd = [S.meta.newsUpdated, S.fnews && S.fnews.updated].filter(Boolean).sort().pop();
   const cnt = k => list.filter(n => n.cat === k).length;
   $("#nf").innerHTML = [["all", "전체", list.length], ...Object.entries(NEWSCAT).map(([k, v]) => [k, v[0], cnt(k)])].filter(x => x[2] || x[0] === "all")
     .map(([k, n, c]) => `<button class="chip" data-nf="${k}" aria-pressed="${S.f.n === k}">${NEWSCAT[k] ? `<span class="dot" style="background:${NEWSCAT[k][1]}"></span>` : ""}${esc(n)} <span class="n">${c}</span></button>`).join("");
-  $("#nupd").textContent = S.meta.newsUpdated ? `마지막 업데이트 ${S.meta.newsUpdated} · 주류별로 골라 보고, 할인은 기간을 확인하자.` : "주류별 최신 소식과 할인 정보.";
+  $("#nupd").textContent = upd ? `마지막 업데이트 ${upd} · 주류별로 골라 보고, 할인은 기간을 확인하자.` : "주류별 최신 소식과 할인 정보.";
   const td = today();
   const l = list.filter(n => S.f.n === "all" || n.cat === S.f.n);
   $("#nlist").innerHTML = l.length ? l.map(n => { const c = NEWSCAT[n.cat] || ["기타", "#777"]; const ended = n.until && n.until < td;
     const url = /^https:\/\//.test(n.url || "") ? n.url : "";
     return `<article class="ncard${ended ? " ended" : ""}" style="--c:${c[1]};--i:${CI++}"><div class="h"><span class="pill" style="background:${c[1]}22;color:${c[1]}">${esc(c[0])}</span><span>${esc(n.date)}</span><span>${esc(n.source || "")}</span>${n.until ? `<span class="tag">${ended ? "종료" : "~" + esc(n.until)}</span>` : ""}</div><h3>${esc(n.title)}</h3><p>${esc(n.summary)}</p>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">원문 보기 →</a>` : ""}</article>`; }).join("")
-    : `<div class="empty">${S.db ? "아직 뉴스가 없다." : "뉴스를 불러오려면 로그인 상태에서 열어야 한다."}</div>`;
+    : `<div class="empty">${S.db || fn.length ? "아직 뉴스가 없다." : "뉴스를 불러오려면 로그인 상태에서 열어야 한다."}</div>`;
 }
 
 // ───────── 모달 ─────────
@@ -1946,6 +1948,8 @@ async function load() {
     const [cat, guide] = await Promise.all([fetch("data/catalog.json").then(r => r.json()), fetch("data/guide.json").then(r => r.json())]);
     S.base = cat; S.guide = guide;
   } catch (e) { $("#sync").textContent = "데이터를 불러오지 못했다"; return; }
+  // 주간 자동 뉴스(저장소 data/news.json): 매주 예약 작업이 갱신한다. 없거나 실패해도 기존 뉴스만으로 돈다
+  fetch("data/news.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null).then(j => { if (j && Array.isArray(j.items)) { S.fnews = j; if (S.view === "news") route(); } }).catch(() => {});
   route();
   connect();
 }
